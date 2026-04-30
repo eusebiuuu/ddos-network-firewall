@@ -1,6 +1,6 @@
 # DDoS Network Firewall
 
-- Give it a name
+- Give it a name & rename repo
 
 ### Writing advice
 
@@ -9,7 +9,7 @@
 - the beginning and the end are the most important
 - Papers sections ordering: summary, concluzii, rezultate, metodologie, introducere
 - Beamer presentation
-- 
+- Use Pseudocode to explain stuff instead of words
 
 1. Introducere: motivație, scop, obiective, notații, organizarea lucrării, git repo, overleaf project
 2. Stadiu actual: metode, algoritmi, tehnologii existente ce au legătura cu tema lucrării
@@ -22,7 +22,7 @@
 
 ### Notions
 
-- eBPF
+- eBPF: https://docs.cilium.io/en/stable/reference-guides/bpf/
 - Check Dino book
 - Little book of Semaphores
 
