@@ -55,3 +55,9 @@ dkms.conf
 *.dwo
 
 papers/*
+
+*/vmlinux.h
+
+*/benchmark
+
+.venv

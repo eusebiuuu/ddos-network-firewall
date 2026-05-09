@@ -56,3 +56,20 @@ Since namespaces are isolated rooms, they need a way to talk to each other. A Vi
 
 
 This is a critical concept for your current studies: Standard XDP only runs on Ingress.
+
+
+
+### Victim
+
+- sudo ip netns exec victim ./xdp_firewall
+
+### Attacker
+
+- sudo ip netns exec attacker ping -f 10.0.0.2
+- sudo ip netns exec attacker hping3 -S -p 80 --flood 10.0.0.2
+
+
+### Victim Control
+
+- sudo ip netns exec victim netstat -antp
+- sudo ip netns exec victim ./xdp_firewall --unblock 10.0.0.1
