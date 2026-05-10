@@ -56,6 +56,14 @@ ip netns exec attacker sysctl -w net.ipv4.tcp_timestamps=0 > /dev/null
 
 ip netns exec attacker ip link set dev veth-attacker xdp obj src/xdp_pass.bpf.o sec xdp
 
+ip netns exec victim sysctl -w net.core.netdev_max_backlog=100000 > /dev/null
+ip netns exec victim sysctl -w net.ipv4.tcp_max_syn_backlog=100000 > /dev/null
+
+# --- THE KERNEL VULNERABILITY FIX ---
+# Disable the Linux kernel's built-in SYN cookies.
+# This forces the Baseline to actually try and allocate memory for the 7 million fake packets.
+ip netns exec victim sysctl -w net.ipv4.tcp_syncookies=0 > /dev/null
+
 echo "Environment ready!"
 echo "Attacker IP: 10.0.0.1"
 echo "Victim IP:   10.0.0.2"

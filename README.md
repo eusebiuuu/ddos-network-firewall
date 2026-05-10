@@ -34,8 +34,12 @@ Hardware Checksum Offloading: In modern Linux, network drivers (including the ve
 
 ### To Read and Cite
 
+- https://docs.google.com/document/d/1dcS734kP9SNQB3BWym8vjwciQTQ6IANR7vHMysSHt1k/edit?tab=t.0
 - https://github.com/eunomia-bpf/bpf-developer-tutorial
+- https://linux-kernel-labs.github.io/refs/heads/master/labs/networking.html
 - Beej's Guide to Network Programming
+- Brendan Gregg’s Blog: He is the guru of Linux performance. Look for his articles on BPF Performance Tools.
+- https://github.com/qmonnet/awesome-ebpf?tab=readme-ov-file#projects-related-to-ebpf
 - Penkov et al. (2020) — "Issuing SYN Cookies in XDP" — primary reference for Phase 3
 - Hoiland-Jorgensen et al. (2018) — "The eXpress Data Path" — foundational XDP paper
 - Cloudflare L4Drop blog post — real-world validation of the same approach

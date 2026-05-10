@@ -34,6 +34,9 @@ $(APP): $(SRC_DIR)/$(APP).user.c $(SRC_DIR)/$(APP).skel.h $(SRC_DIR)/common.h $(
 plot:
 	python3 plot_results.py
 
+benchmarks:
+	sudo ./scripts/run_benchmarks.sh
+
 clean:
 	rm -f $(APP) $(SRC_DIR)/*.bpf.o $(SRC_DIR)/*.skel.h
 	rm -rf $(LIBBPF_DESTDIR)
