@@ -1,6 +1,10 @@
 # DDoS Network Firewall
 
 - Give it a name & rename repo
+- ICMP flood attacks
+- SYN flood attacks
+- UDP flood attacks
+
 
 ### Writing advice
 
