@@ -1,54 +1,90 @@
 import pandas as pd
 import matplotlib.pyplot as plt
-import os
+import numpy as np
 import sys
+import os
 
-# Define file paths
-CSV_FILE = 'benchmark/results.csv'
-OUTPUT_FILE = 'benchmark/thesis_results.png'
+def main():
+    csv_file = 'benchmark/results.csv'
+    
+    if not os.path.exists(csv_file):
+        print(f"Error: Could not find {csv_file}. Run the benchmarks first.")
+        sys.exit(1)
 
-# Ensure the results file exists before plotting
-if not os.path.exists(CSV_FILE):
-    print(f"Error: {CSV_FILE} not found. Please run the benchmark script first.")
-    sys.exit(1)
+    # 1. Load and clean the data
+    df = pd.read_csv(csv_file)
+    df.columns = df.columns.str.strip()
 
-# Load the benchmark data
-df = pd.read_csv(CSV_FILE)
+    # 2. Parse the Scenario names (e.g., 'Baseline_SYN' -> 'Baseline' and 'SYN')
+    # This splits the string at the underscore.
+    try:
+        df[['Protection', 'Attack_Type']] = df['Scenario'].str.extract(r'([^_]+)_(.*)')
+    except Exception as e:
+        print("Error parsing Scenario names. Ensure they match the 'Protection_Attack' format.")
+        sys.exit(1)
 
-# Set up an academic, clean plot style
-plt.style.use('ggplot')
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 6))
+    # 3. Define the academic layout and colors
+    protection_order = ['Baseline', 'iptables', 'XDP']
+    attack_order = ['SYN', 'PoD', 'Smurf']
+    
+    # Red for vulnerable, Orange for legacy, Green for state-of-the-art
+    colors = {'Baseline': '#e74c3c', 'iptables': '#f39c12', 'XDP': '#2ecc71'}
 
-# --- Plot 1: CPU SoftIRQ Overhead (Lower is better) ---
-# Colors: Red (Baseline), Orange (iptables), Yellow (XDP Pass), Green (XDP Full)
-colors = ['#e63946', '#f4a261', '#e9c46a', '#2a9d8f']
-bars1 = ax1.bar(df['Scenario'], df['CPU_SoftIRQ_%'], color=colors)
-ax1.set_title('CPU SoftIRQ Overhead Under SYN Flood', fontsize=12, fontweight='bold')
-ax1.set_ylabel('Average SoftIRQ %', fontsize=11)
-ax1.set_ylim(0, 100) # CPU percentage is bound between 0 and 100
+    # 4. Set up the figure (3 side-by-side subplots)
+    fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+    fig.suptitle('Mitigation Efficacy Across Attack Vectors', fontsize=16, fontweight='bold', y=0.98)
 
-# Add text labels on top of the bars for exact numbers
-for bar in bars1:
-    yval = bar.get_height()
-    ax1.text(bar.get_x() + bar.get_width()/2.0, yval + 1.5, f"{yval:.1f}%", 
-             ha='center', va='bottom', fontsize=10)
+    metrics = [
+        ('CPU_SoftIRQ_%', 'CPU SoftIRQ (%)', axes[0]),
+        ('Goodput_Mbps', 'Application Goodput (Mbps)', axes[1]),
+        ('Raw_RX_Packets', 'Raw RX Packets (Millions)', axes[2])
+    ]
 
-# --- Plot 2: Legitimate Goodput (Higher is better) ---
-bars2 = ax2.bar(df['Scenario'], df['Goodput_Mbps'], color=colors)
-ax2.set_title('Legitimate Goodput Under SYN Flood', fontsize=12, fontweight='bold')
-ax2.set_ylabel('Throughput (Mbps)', fontsize=11)
+    x = np.arange(len(attack_order))  # Label locations on X axis
+    width = 0.25                      # Width of the bars
 
-# Dynamically set y-limit to give headroom for text labels
-max_goodput = df['Goodput_Mbps'].max()
-ax2.set_ylim(0, max_goodput * 1.15 if max_goodput > 0 else 10)
+    # 5. Generate the grouped bars for each metric
+    for metric_col, y_label, ax in metrics:
+        multiplier = 0
+        
+        for protection in protection_order:
+            # Filter data for this specific protection type (e.g., just 'XDP')
+            subset = df[df['Protection'] == protection].set_index('Attack_Type')
+            
+            # Ensure the order is exactly SYN, PoD, Smurf (fills missing data with 0)
+            subset = subset.reindex(attack_order, fill_value=0)
+            values = subset[metric_col].values
+            
+            # Format the millions for the Packets chart so the Y-axis is readable
+            if metric_col == 'Raw_RX_Packets':
+                values = values / 1_000_000
+                
+            offset = width * multiplier
+            rects = ax.bar(x + offset, values, width, 
+                           label=protection, color=colors[protection], 
+                           edgecolor='black', linewidth=1.2)
+            
+            multiplier += 1
 
-# Add text labels on top of the bars
-for bar in bars2:
-    yval = bar.get_height()
-    ax2.text(bar.get_x() + bar.get_width()/2.0, yval + (max_goodput * 0.02), f"{yval:.1f}", 
-             ha='center', va='bottom', fontsize=10)
+        # Subplot styling
+        ax.set_ylabel(y_label, fontweight='bold', fontsize=12)
+        ax.set_title(y_label.split('(')[0].strip(), fontweight='bold', fontsize=14)
+        ax.set_xticks(x + width, attack_order, fontsize=12)
+        ax.grid(axis='y', linestyle='--', alpha=0.7)
+        ax.set_axisbelow(True) # Put gridlines behind the bars
 
-# Polish the layout and save to disk
-plt.tight_layout()
-plt.savefig(OUTPUT_FILE, dpi=300) # 300 DPI is standard for print/thesis quality
-print(f"Success! High-resolution plot saved to: {OUTPUT_FILE}")
+    # 6. Add a single, clean legend at the top
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.90), 
+               ncol=3, fontsize=12, frameon=True, shadow=True)
+
+    # Adjust layout to prevent overlap
+    plt.tight_layout(rect=[0, 0, 1, 0.85])
+
+    # 7. Save outputs (PDF is best for LaTeX/Thesis insertion)
+    plt.savefig('benchmark/thesis_results_chart.png', dpi=300)
+    plt.savefig('benchmark/thesis_results_chart.pdf')
+    print("Success! Charts generated: benchmark/thesis_results_chart.png (and .pdf)")
+
+if __name__ == '__main__':
+    main()

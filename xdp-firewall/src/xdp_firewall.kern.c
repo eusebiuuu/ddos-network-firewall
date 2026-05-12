@@ -14,7 +14,7 @@
 
 static const __u32 COOKIE_SECRET = 0xDEADBEEF;
 
-/* 1. Stats Map */
+// Stats Map
 struct {
     __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
     __uint(max_entries, MAX_ACTIONS);
@@ -22,7 +22,7 @@ struct {
     __type(value, __u64);
 } stats SEC(".maps");
 
-/* 2. Blocklist Map (LRU to prevent memory exhaustion from IP spoofing) */
+// Blocklist Map (LRU to prevent exceeding memory from IP spoofing)
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
     __uint(max_entries, 100000);
@@ -30,7 +30,7 @@ struct {
     __type(value, __u8);
 } blocklist SEC(".maps");
 
-/* 3. Rate State Map */
+// Rate State Map
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
     __uint(max_entries, 100000);
@@ -38,20 +38,20 @@ struct {
     __type(value, struct rate_val);
 } rate_state SEC(".maps");
 
+// Verified IPs Map for SYN Whitelisting
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
     __uint(max_entries, 100000);
     __type(key, __u32);
-    __type(value, __u64); /* We store the timestamp of verification */
+    __type(value, __u64); // Store the timestamp as value
 } verified_ips SEC(".maps");
 
-/* Helper to record stats safely */
 static __always_inline void record_action(__u32 action) {
     __u64 *value = bpf_map_lookup_elem(&stats, &action);
     if (value) *value += 1;
 }
 
-/* Verifier-safe inline Hash (Jenkins One-at-a-Time) */
+// Verifier-safe inline Hash (Jenkins One-at-a-Time)
 static __always_inline __u32 calc_syncookie(__u32 saddr, __u32 daddr, __u16 sport, __u16 dport) {
     __u32 hash = COOKIE_SECRET;
     hash += saddr; hash += (hash << 10); hash ^= (hash >> 6);
@@ -61,7 +61,7 @@ static __always_inline __u32 calc_syncookie(__u32 saddr, __u32 daddr, __u16 spor
     return hash;
 }
 
-/* Helper to swap MAC addresses */
+// Swap MAC addresses
 static __always_inline void swap_mac(struct ethhdr *eth) {
     __u8 tmp[6];
     __builtin_memcpy(tmp, eth->h_source, 6);
@@ -69,7 +69,7 @@ static __always_inline void swap_mac(struct ethhdr *eth) {
     __builtin_memcpy(eth->h_dest, tmp, 6);
 }
 
-/* Helper to fold the 32-bit bpf_csum_diff result back into a 16-bit checksum */
+// Helper to fold the 32-bit bpf_csum_diff result back into a 16-bit checksum
 static __always_inline __u16 csum_fold_helper(__wsum csum) {
     csum = (csum & 0xffff) + (csum >> 16);
     csum = (csum & 0xffff) + (csum >> 16);
@@ -81,37 +81,73 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
     void *data_end = (void *)(long)ctx->data_end;
     void *data = (void *)(long)ctx->data;
 
-    /* Parse Ethernet header */
+    // Parse Ethernet header
     struct ethhdr *eth = data;
     if (data + sizeof(*eth) > data_end) return XDP_PASS;
     if (eth->h_proto != bpf_htons(ETH_P_IP)) return XDP_PASS;
 
-    /* Parse IPv4 header */
+    // Parse IPv4 header
     struct iphdr *ip = data + sizeof(*eth);
     if (data + sizeof(*eth) + sizeof(*ip) > data_end) return XDP_PASS;
 
     __u32 src_ip = ip->saddr;
     __u8 proto = ip->protocol;
 
-    /* --- STEP 1: Check Blocklist --- */
+    // Check Blocklist
     __u8 *blocked_reason = bpf_map_lookup_elem(&blocklist, &src_ip);
     if (blocked_reason) {
         record_action(ACTION_DROP);
         return XDP_DROP;
     }
 
-    /* --- STEP 2: Rate Limiting (UDP & ICMP) --- */
+    // Ping of Death
+    if (proto == IPPROTO_ICMP) {
+        __u16 frag_off_field = bpf_ntohs(ip->frag_off);
+        
+        // Check if the packet is fragmented (MF flag set) OR it has a non-zero offset
+        if ((frag_off_field & IP_MF) || (frag_off_field & IP_OFFMASK)) {
+            __u8 reason = REASON_PING_OF_DEATH;
+            bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
+            record_action(ACTION_DROP);
+            return XDP_DROP;
+        }
+    }
+
+    // Smurf Attack
+    if (proto == IPPROTO_ICMP) {
+        struct icmphdr *icmp = data + sizeof(*eth) + sizeof(*ip);
+        
+        // Strict verifier bounds check before reading the ICMP header
+        if (data + sizeof(*eth) + sizeof(*ip) + sizeof(*icmp) > data_end) {
+            return XDP_PASS;
+        }
+        
+        if (icmp->type == ICMP_ECHO) {
+            // Convert destination IP to host byte order for easier octet parsing
+            __u32 dst = bpf_ntohl(ip->daddr);
+            
+            // Check if destination is global broadcast (255.255.255.255) OR subnet broadcast (ending in .255)
+            if (dst == 0xFFFFFFFF || (dst & 0xFF) == 0xFF) {
+                __u8 reason = REASON_SMURF_ATTACK;
+                bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
+                record_action(ACTION_DROP);
+                return XDP_DROP;
+            }
+        }
+    }
+
+    // Rate Limiting (UDP & ICMP)
     if (proto == IPPROTO_UDP || proto == IPPROTO_ICMP) {
         struct rate_key rkey = { .src_ip = src_ip, .proto = proto };
         struct rate_val *rval = bpf_map_lookup_elem(&rate_state, &rkey);
         __u64 now = bpf_ktime_get_ns();
 
         if (!rval) {
-            /* First packet from this IP/Proto, initialize state */
+            // First packet from this IP/Proto: initialize state
             struct rate_val new_val = { .count = 1, .window_start_ns = now };
             bpf_map_update_elem(&rate_state, &rkey, &new_val, BPF_ANY);
         } else {
-            /* Existing state: check if window expired */
+            // Existing state: check if window expired
             if (now - rval->window_start_ns > WINDOW_SIZE_NS) {
                 rval->count = 1;
                 rval->window_start_ns = now;
@@ -119,7 +155,7 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
                 rval->count++;
                 __u64 threshold = (proto == IPPROTO_UDP) ? UDP_RATE_THRESHOLD : ICMP_RATE_THRESHOLD;
                 
-                /* Threshold crossed? Block and Drop. */
+                // Threshold crossed: Block and Drop
                 if (rval->count > threshold) {
                     __u8 reason = (proto == IPPROTO_UDP) ? REASON_UDP_FLOOD : REASON_ICMP_FLOOD;
                     bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
@@ -130,28 +166,25 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
         }
     }
 
-    /* --- PHASE 3: SYN COOKIE LOGIC --- */
-    /* --- PHASE 3: SYN AUTHENTICATION & WHITELIST --- */
+    // SYN AUTHENTICATION & WHITELIST
     if (proto == IPPROTO_TCP) {
         struct tcphdr *tcp = data + sizeof(*eth) + sizeof(*ip);
         if (data + sizeof(*eth) + sizeof(*ip) + sizeof(*tcp) > data_end) return XDP_PASS;
 
         __u8 *tcp_flags = ((__u8 *)tcp) + 13;
 
-        /* STEP 1: Whitelist Check */
+        // Whitelist Check
         __u64 *is_verified = bpf_map_lookup_elem(&verified_ips, &src_ip);
         if (is_verified) {
-            /* Too noisy to print every single passed packet, but we know it works if it gets here */
             record_action(ACTION_PASS);
             return XDP_PASS; 
         }
 
-        /* STEP 2: Unverified IP sends a pure SYN */
+        // Unverified IP sends a pure SYN
         if ((*tcp_flags & TCP_SYN) && !(*tcp_flags & TCP_ACK)) {
             __u32 cookie = calc_syncookie(ip->saddr, ip->daddr, tcp->source, tcp->dest);
             
-            /* LOG: We received a SYN. Note: %u prints the unsigned 32-bit integer */
-            bpf_printk("XDP: Received SYN. Generated Cookie: %u\n", cookie);
+            // bpf_printk("XDP: Received SYN. Generated Cookie: %u\n", cookie);
 
             __be32 old_vals[3];
             __builtin_memcpy(old_vals, &tcp->seq, 12);
@@ -179,16 +212,15 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
             return XDP_TX;
         }
 
-        /* STEP 3: Unverified IP sends an ACK */
+        // STEP 3: Unverified IP sends an ACK
         if ((*tcp_flags & TCP_ACK) && !(*tcp_flags & TCP_SYN)) {
             __u32 expected_cookie = calc_syncookie(ip->saddr, ip->daddr, tcp->source, tcp->dest);
             __u32 received_cookie = bpf_ntohl(tcp->ack_seq) - 1;
 
-            /* LOG: We received an ACK! Let's see if the numbers match. */
-            bpf_printk("XDP: Received ACK! Expected: %u, Got: %u\n", expected_cookie, received_cookie);
+            // bpf_printk("XDP: Received ACK! Expected: %u, Got: %u\n", expected_cookie, received_cookie);
             
             if (received_cookie == expected_cookie) {
-                bpf_printk("XDP: SUCCESS! IP Whitelisted. Sending RST.\n");
+                // bpf_printk("XDP: SUCCESS! IP Whitelisted. Sending RST.\n");
                 
                 __u64 now = bpf_ktime_get_ns();
                 bpf_map_update_elem(&verified_ips, &src_ip, &now, BPF_ANY);
@@ -196,8 +228,8 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
                 __be32 old_vals[3];
                 __builtin_memcpy(old_vals, &tcp->seq, 12);
 
-                tcp->seq = tcp->ack_seq; 
-                *tcp_flags = 0x04; 
+                tcp->seq = tcp->ack_seq;
+                *tcp_flags = 0x04;
 
                 __be32 new_vals[3];
                 __builtin_memcpy(new_vals, &tcp->seq, 12);
@@ -217,7 +249,7 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
                 record_action(ACTION_TX);
                 return XDP_TX;
             } else {
-                bpf_printk("XDP: FAILED! Cookie mismatch. Dropping.\n");
+                // bpf_printk("XDP: FAILED! Cookie mismatch. Dropping.\n");
                 record_action(ACTION_DROP);
                 return XDP_DROP;
             }

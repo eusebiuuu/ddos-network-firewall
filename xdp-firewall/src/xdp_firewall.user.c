@@ -11,7 +11,6 @@
 #include "common.h"
 #include "xdp_firewall.skel.h"
 
-/* The location in the BPF virtual filesystem where we will pin our map */
 #define PIN_PATH "/run/bpf/xdp_firewall_blocklist"
 
 static volatile bool exiting = false;
@@ -25,7 +24,7 @@ int main(int argc, char **argv) {
     int ifindex;
     const char *ifname = "veth-victim";
 
-    /* --- Handle --unblock CLI Flag --- */
+    // Handle --unblock flag
     if (argc >= 3 && strcmp(argv[1], "--unblock") == 0) {
         __u32 ip_to_unblock;
         if (inet_pton(AF_INET, argv[2], &ip_to_unblock) != 1) {
@@ -33,10 +32,6 @@ int main(int argc, char **argv) {
             return 1;
         }
 
-        /* 
-         * FIX: Do not load a new skeleton. Instead, fetch the file descriptor
-         * of the map that the running daemon pinned to the filesystem.
-         */
         int blocklist_fd = bpf_obj_get(PIN_PATH);
         if (blocklist_fd < 0) {
             fprintf(stderr, "Error: Could not find pinned blocklist at %s. Is the firewall daemon running?\n", PIN_PATH);
@@ -50,10 +45,10 @@ int main(int argc, char **argv) {
         }
         
         close(blocklist_fd);
-        return 0; /* Exit immediately after unblocking */
+        return 0;
     }
 
-    /* --- Standard Daemon Mode --- */
+    // Standard daemon mode
     if (argc > 1) {
         ifname = argv[1];
     }
@@ -74,11 +69,8 @@ int main(int argc, char **argv) {
     }
     skel->links.xdp_firewall_prog = link;
 
-    /* --- eBPF Map Pinning --- */
-    /* Remove stale pin if it exists from a previous crash/bad shutdown */
     unlink(PIN_PATH);
     
-    /* Pin the map to the BPF filesystem so the CLI process can access it */
     if (bpf_map__pin(skel->maps.blocklist, PIN_PATH) != 0) {
         fprintf(stderr, "Warning: Failed to pin blocklist map to %s\n", PIN_PATH);
     }
@@ -99,10 +91,9 @@ int main(int argc, char **argv) {
         sleep(2);
         __u32 key_pass = ACTION_PASS;
         __u32 key_drop = ACTION_DROP;
-        __u32 key_tx   = ACTION_TX; /* Added for TX */
+        __u32 key_tx   = ACTION_TX;
         __u64 total_pass = 0, total_drop = 0, total_tx = 0;
 
-        /* Lookup all three stats */
         if (bpf_map_lookup_elem(stats_fd, &key_pass, values_pass) == 0 &&
             bpf_map_lookup_elem(stats_fd, &key_drop, values_drop) == 0 &&
             bpf_map_lookup_elem(stats_fd, &key_tx, values_tx) == 0) {
@@ -112,7 +103,6 @@ int main(int argc, char **argv) {
                 total_drop += values_drop[i];
                 total_tx   += values_tx[i];
             }
-            /* Updated print statement to include TX */
             printf("Packets [Passed: %llu | Dropped: %llu | TX (SYN Cookies): %llu]\n", 
                     total_pass, total_drop, total_tx);
         }
@@ -122,7 +112,6 @@ int main(int argc, char **argv) {
     free(values_drop);
     free(values_tx);
     
-    /* Unpin the map so we don't leave garbage behind in the filesystem */
     unlink(PIN_PATH);
     
     xdp_firewall_bpf__destroy(skel);

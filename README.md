@@ -8,6 +8,7 @@
 
 ### Writing advice
 
+- Find papers for the addressed topics
 - check the chat info
 - Start with the actual body then introduction
 - no links in bibliography
@@ -22,7 +23,6 @@
 4. Implementare: limbaje, tehnologii alese pentru implementarea metodologiei.
 5. Rezultate: experimente, comparații cu metode din stadiu actual, evaluarea performanței
 6. Concluzii și direcții viitoare: ce ați făcut și ce nu ați apucat să faceți, limitări ale soluției propuse
-7. Present the thesis to coordinator
 
 
 ### Dependencies

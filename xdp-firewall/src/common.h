@@ -16,6 +16,15 @@
 #define ICMP_RATE_THRESHOLD 100
 #define WINDOW_SIZE_NS      1000000000ULL /* 1 second in nanoseconds */
 
+/* New Block Reasons */
+#define REASON_PING_OF_DEATH  3
+#define REASON_SMURF_ATTACK   4
+
+/* Protocol Flags for DPI */
+#define ICMP_ECHO        8       /* ICMP Echo Request */
+#define IP_MF            0x2000  /* IPv4 'More Fragments' flag */
+#define IP_OFFMASK       0x1FFF  /* IPv4 Fragment offset mask */
+
 /* Key for the rate limit state map */
 struct rate_key {
     __u32 src_ip;

@@ -64,6 +64,10 @@ ip netns exec victim sysctl -w net.ipv4.tcp_max_syn_backlog=100000 > /dev/null
 # This forces the Baseline to actually try and allocate memory for the 7 million fake packets.
 ip netns exec victim sysctl -w net.ipv4.tcp_syncookies=0 > /dev/null
 
+# --- SMURF ATTACK SIMULATION ---
+# Allow the attacker to send ICMP Echo requests to the broadcast address
+ip netns exec attacker sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=0 > /dev/null
+
 echo "Environment ready!"
 echo "Attacker IP: 10.0.0.1"
 echo "Victim IP:   10.0.0.2"

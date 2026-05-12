@@ -32,7 +32,7 @@ $(APP): $(SRC_DIR)/$(APP).user.c $(SRC_DIR)/$(APP).skel.h $(SRC_DIR)/common.h $(
 	clang -g -O2 -Wall -I$(SRC_DIR) -I$(LIBBPF_INCLUDE) $< $(LIBBPF_OBJ) -lelf -lz -o $@
 
 plot:
-	python3 plot_results.py
+	uv run plot_results.py
 
 benchmarks:
 	sudo ./scripts/run_benchmarks.sh
