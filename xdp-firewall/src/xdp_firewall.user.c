@@ -21,8 +21,17 @@ static void sig_handler(int sig) {
 
 int main(int argc, char **argv) {
     struct xdp_firewall_bpf *skel;
-    int ifindex;
     const char *ifname = "veth-victim";
+
+    if (argc > 1) {
+        ifname = argv[1];
+    }
+
+    int ifindex = if_nametoindex(ifname);
+    if (ifindex == 0) {
+        fprintf(stderr, "Failed to get ifindex of %s\n", ifname);
+        return 1;
+    }
 
     // Handle --unblock flag
     if (argc >= 3 && strcmp(argv[1], "--unblock") == 0) {

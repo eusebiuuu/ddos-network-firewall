@@ -3,11 +3,13 @@
 DURATION=20
 ATTACKER_IP="10.0.0.1"
 VICTIM_IP="10.0.0.2"
+AMPLIFIER_IP="10.0.0.3"
+CLIENT_IP="10.0.0.4"
 RESULTS_FILE="benchmark/results.csv"
 
 SYN_FLOOD="hping3 -I veth-attacker -S -p 80 --flood --rand-source $VICTIM_IP"
 POD_ATTACK="hping3 -I veth-attacker --icmp --frag -d 56000 --flood --rand-source $VICTIM_IP"
-SMURF_ATTACK="hping3 -I veth-attacker --icmp --spoof $VICTIM_IP 10.0.0.255 --flood"
+SMURF_ATTACK="hping3 -I veth-attacker --icmp --spoof $VICTIM_IP $AMPLIFIER_IP --flood"
 
 if [ "$EUID" -ne 0 ]; then
   echo "Please run as root"
@@ -18,7 +20,6 @@ echo "Scenario,CPU_SoftIRQ_%,Goodput_Mbps,Raw_RX_Packets" > $RESULTS_FILE
 
 cleanup() {
     echo "Restarting environment..."
-    # Force kill any lingering processes
     pkill -9 -f iperf3 2>/dev/null
     pkill -9 -f hping3 2>/dev/null
     pkill -9 -f mpstat 2>/dev/null
@@ -40,16 +41,23 @@ run_attack_scenario() {
     # 1. THE TARGETS: Start the real iperf3 server, AND a dummy web server on Port 80!
     # The dummy server forces the Baseline TCP stack to allocate memory for the attack packets.
     ip netns exec victim iperf3 -s -D
+    
+    # Start a dummy HTTP server to force the Baseline TCP stack to allocate memory during floods
     ip netns exec victim python3 -m http.server 80 > /dev/null 2>&1 &
     PYTHON_PID=$!
     
     if [[ "$scenario_name" == XDP_* ]]; then
-        ip netns exec attacker nc -w 1 -z $VICTIM_IP 9999 2>/dev/null
+        # Wake up the network cables and trigger ARP resolution before the flood hits
+        ip netns exec attacker nc -w 1 -z "$VICTIM_IP" 9999 2>/dev/null || true
         sleep 0.5
     fi
+
+    # The "Sacrificial Knock": Force XDP to validate the SYN Cookie and whitelist the Client's IP
+    ip netns exec client iperf3 -c "$VICTIM_IP" -t 1 > /dev/null 2>&1 || true
+    sleep 0.5
     
-    # 2. LEGITIMATE TRAFFIC: Throttled to 10 Mbps
-    ip netns exec attacker timeout $((DURATION + 5)) iperf3 -c $VICTIM_IP -b 10M -t $DURATION -J > benchmark/iperf_$scenario_name.json 2>/dev/null &
+    # Run the 10 Mbps throttled legitimate traffic in the background with a safety timeout
+    ip netns exec client timeout $((DURATION + 5)) iperf3 -c "$VICTIM_IP" -b 10M -t "$DURATION" -J > "benchmark/iperf_${scenario_name}.json" 2>/dev/null &
     IPERF_PID=$!
 
     # 3. DDOS ATTACK: Maximum Volume pure flood
@@ -57,8 +65,11 @@ run_attack_scenario() {
     ip netns exec attacker ping -c 1 -W 1 $VICTIM_IP > /dev/null 2>&1
     sleep 1 # Allow ARP to resolve and the interface to fully wake up
     
-    ip netns exec attacker $attack_cmd > /dev/null 2>&1 &
-    HPING_PID=$!
+    for i in {1..4}; do
+        ip netns exec attacker bash -c "$attack_cmd < /dev/null > /dev/null 2>&1 &"
+    done
+    # ip netns exec attacker $attack_cmd > /dev/null 2>&1 &
+    # HPING_PID=$!
 
     mpstat -P ALL 1 $DURATION > benchmark/mpstat_$scenario_name.txt &
     MPSTAT_PID=$!
@@ -96,32 +107,32 @@ mkdir -p benchmark
 cleanup
 
 # --- GROUP 1: SYN FLOOD ---
-run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
+# run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
 
-echo "Applying iptables SYN drop rule..."
-ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
-run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
+# echo "Applying iptables SYN drop rule..."
+# ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
+# run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
 
-echo "Attaching XDP Firewall..."
-ip netns exec victim ./xdp_firewall &
-XDP_PID=$!
-sleep 2
-run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
-kill -9 $XDP_PID 2>/dev/null
+# echo "Attaching XDP Firewall..."
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_PID=$!
+# sleep 2
+# run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
+# kill -9 $XDP_PID 2>/dev/null
 
-# --- GROUP 2: PING OF DEATH ---
-run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
+# # --- GROUP 2: PING OF DEATH ---
+# run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
 
-echo "Applying iptables PoD drop rule..."
-ip netns exec victim iptables -F 2>/dev/null
-ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
-run_attack_scenario "iptables_PoD" "$POD_ATTACK"
+# echo "Applying iptables PoD drop rule..."
+# ip netns exec victim iptables -F 2>/dev/null
+# ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
+# run_attack_scenario "iptables_PoD" "$POD_ATTACK"
 
-ip netns exec victim ./xdp_firewall &
-XDP_PID=$!
-sleep 2
-run_attack_scenario "XDP_PoD" "$POD_ATTACK"
-kill -9 $XDP_PID 2>/dev/null
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_PID=$!
+# sleep 2
+# run_attack_scenario "XDP_PoD" "$POD_ATTACK"
+# kill -9 $XDP_PID 2>/dev/null
 
 # --- GROUP 3: SMURF ATTACK ---
 run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
@@ -131,12 +142,23 @@ ip netns exec victim iptables -F 2>/dev/null
 ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
 run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
 
-ip netns exec victim ./xdp_firewall &
-XDP_PID=$!
+echo "Attaching XDP Firewall to Victim AND Amplifier..."
+# Protect the Victim (Endpoint Defense for SYN/PoD)
+ip netns exec victim ./xdp_firewall veth-victim &
+XDP_VIC_PID=$!
+
+# Protect the Amplifier (Infrastructure Defense for Smurf)
+ip netns exec amplifier ./xdp_firewall veth-amplifier &
+XDP_AMP_PID=$!
+
 sleep 2
 run_attack_scenario "XDP_Smurf" "$SMURF_ATTACK"
-kill -9 $XDP_PID 2>/dev/null
+
+# Clean up both firewalls
+kill -9 $XDP_VIC_PID 2>/dev/null
+kill -9 $XDP_AMP_PID 2>/dev/null
 
 echo "=========================================="
 echo "Benchmarks complete! Results saved to $RESULTS_FILE"
 cat $RESULTS_FILE
+

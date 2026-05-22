@@ -76,6 +76,49 @@ static __always_inline __u16 csum_fold_helper(__wsum csum) {
     return (__u16)~csum;
 }
 
+// Pure, loopless IPv4 checksum for exactly 20 bytes (10 words)
+static __always_inline __u16 calc_ip_csum_20b(struct iphdr *ip, void *data_end) {
+    // STRICT BOUNDARY: Prove to the verifier the 20 bytes exist
+    if ((void *)(ip + 1) > data_end) return 0; 
+    
+    __u32 sum = 0;
+    __u16 *ptr = (__u16 *)ip;
+    
+    // Explicitly sum exactly 10 words. The verifier loves this.
+    sum += ptr[0]; sum += ptr[1]; sum += ptr[2]; sum += ptr[3]; sum += ptr[4];
+    sum += ptr[5]; sum += ptr[6]; sum += ptr[7]; sum += ptr[8]; sum += ptr[9];
+    
+    sum = (sum & 0xffff) + (sum >> 16);
+    sum = (sum & 0xffff) + (sum >> 16);
+    return (__u16)~sum;
+}
+
+// Pure, loopless TCP checksum for exactly 24 bytes (12 words)
+static __always_inline __u16 calc_tcp_csum_24b(struct iphdr *ip, struct tcphdr *tcp, void *data_end) {
+    // STRICT BOUNDARY: Prove to the verifier the headers AND options exist
+    if ((void *)tcp + 24 > data_end) return 0;
+    
+    __u32 sum = 0;
+    
+    // IPv4 Pseudo-Header
+    sum += (ip->saddr >> 16) & 0xFFFF;
+    sum += ip->saddr & 0xFFFF;
+    sum += (ip->daddr >> 16) & 0xFFFF;
+    sum += ip->daddr & 0xFFFF;
+    sum += bpf_htons(IPPROTO_TCP);
+    sum += bpf_htons(24); // Hardcoded 24-byte TCP length
+    
+    // Explicitly sum exactly 12 words of the TCP header (20 bytes header + 4 bytes MSS)
+    __u16 *ptr = (__u16 *)tcp;
+    sum += ptr[0]; sum += ptr[1]; sum += ptr[2]; sum += ptr[3]; sum += ptr[4];
+    sum += ptr[5]; sum += ptr[6]; sum += ptr[7]; sum += ptr[8]; sum += ptr[9];
+    sum += ptr[10]; sum += ptr[11]; // The 4 bytes of MSS options!
+
+    sum = (sum & 0xffff) + (sum >> 16);
+    sum = (sum & 0xffff) + (sum >> 16);
+    return (__u16)~sum;
+}
+
 SEC("xdp")
 int xdp_firewall_prog(struct xdp_md *ctx) {
     void *data_end = (void *)(long)ctx->data_end;
@@ -93,9 +136,12 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
     __u32 src_ip = ip->saddr;
     __u8 proto = ip->protocol;
 
+    bpf_printk("1. PACKET ARRIVED: IP %x | Proto: %u\n", src_ip, proto);
+
     // Check Blocklist
     __u8 *blocked_reason = bpf_map_lookup_elem(&blocklist, &src_ip);
     if (blocked_reason) {
+        bpf_printk("2. FATAL: Dropped by Blocklist! Reason: %u\n", *blocked_reason);
         record_action(ACTION_DROP);
         return XDP_DROP;
     }
@@ -129,7 +175,7 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
             // Check if destination is global broadcast (255.255.255.255) OR subnet broadcast (ending in .255)
             if (dst == 0xFFFFFFFF || (dst & 0xFF) == 0xFF) {
                 __u8 reason = REASON_SMURF_ATTACK;
-                bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
+                // bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
                 record_action(ACTION_DROP);
                 return XDP_DROP;
             }
@@ -173,11 +219,14 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
 
         __u8 *tcp_flags = ((__u8 *)tcp) + 13;
 
+        bpf_printk("3. TCP DETECTED: Flags = 0x%x\n", *tcp_flags);
+
         // Whitelist Check
         __u64 *is_verified = bpf_map_lookup_elem(&verified_ips, &src_ip);
         if (is_verified) {
+            bpf_printk("4. PASS: IP is Whitelisted!\n");
             record_action(ACTION_PASS);
-            return XDP_PASS; 
+            return XDP_PASS;
         }
 
         // Unverified IP sends a pure SYN
@@ -217,7 +266,7 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
             __u32 expected_cookie = calc_syncookie(ip->saddr, ip->daddr, tcp->source, tcp->dest);
             __u32 received_cookie = bpf_ntohl(tcp->ack_seq) - 1;
 
-            // bpf_printk("XDP: Received ACK! Expected: %u, Got: %u\n", expected_cookie, received_cookie);
+            bpf_printk("XDP: Received ACK! Expected: %u, Got: %u\n", expected_cookie, received_cookie);
             
             if (received_cookie == expected_cookie) {
                 // bpf_printk("XDP: SUCCESS! IP Whitelisted. Sending RST.\n");
@@ -255,6 +304,7 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
             }
         }
 
+        bpf_printk("5. FATAL: TCP Packet fell through to default drop. Flags: 0x%x\n", *tcp_flags);
         record_action(ACTION_DROP);
         return XDP_DROP;
     }

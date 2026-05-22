@@ -1,9 +1,5 @@
-# DDoS Network Firewall
 
-- Give it a name & rename repo
-- ICMP flood attacks
-- SYN flood attacks
-- UDP flood attacks
+## An XDP-based Network Firewall Application for Common DDoS Attacks
 
 
 ### Writing advice
@@ -34,6 +30,10 @@
 
 ### Notions
 
+- ICMP flood attacks
+- SYN flood attacks
+- UDP flood attacks
+
 Hardware Checksum Offloading: In modern Linux, network drivers (including the veth virtual cables we are using) are optimized to let the physical network card calculate the TCP checksum after the packet leaves the CPU.
 
 ### To Read and Cite
@@ -48,6 +48,10 @@ Hardware Checksum Offloading: In modern Linux, network drivers (including the ve
 - Hoiland-Jorgensen et al. (2018) — "The eXpress Data Path" — foundational XDP paper
 - Cloudflare L4Drop blog post — real-world validation of the same approach
 - LiteFlow (2022) — motivates the decoupled control/fast-path split
+- CODAX (2024): Container-aware DDoS Attack detection using eXtended Berkeley Packet Filter. Focuses on CPU-time-based detection in container environments.
+- Check professor research: https://cs.unibuc.ro/~pirofti/deddos.html
+- Read books about DDoS & note practices
+- (NetRadar (2026): Enabling Robust Carpet Bombing DDoS Detection. Provides a server-gateway cooperation architecture to stop subnet-wide floods.)
 - eBPF: https://docs.cilium.io/en/stable/reference-guides/bpf/
 - Check Dino book
 - Little book of Semaphores
@@ -94,6 +98,104 @@ Thesis Takeaway: XDP_Pass proves that while the eBPF VM execution cost is nearly
 "The Baseline benchmark demonstrates a completely unprotected system maximizing throughput by heavily utilizing software packet-batching (GRO/TSO). However, it offers zero protection.
 The iptables benchmark demonstrates legacy security: it successfully drops the attack with near-zero CPU overhead, but completely starves legitimate traffic, resulting in 0 Mbps Goodput.
 The XDP_Full benchmark demonstrates a state-of-the-art mitigation strategy. While it incurs a slight CPU penalty compared to the Baseline (7% vs 6%) due to the cryptographic generation of SYN cookies and millions of whitelist map lookups, it is the only secure scenario that successfully keeps the server online. It dynamically neutralized 164,000 spoofed attack packets while securely passing 5 million legitimate packets, sustaining nearly 3 Gbps of application-layer goodput."
+
+
+### Setting up XDP programs on ports
+
+This is a notorious architectural quirk in the Linux kernel regarding veth pairs.
+When a normal packet travels over a virtual cable, it is wrapped in a heavy memory structure called an skb. But XDP operates on raw, unformatted memory frames.
+When your Victim firewall calls XDP_TX, it shoots a raw XDP memory frame directly at the peer interface on the Switch (br-vic).
+However, because br-vic does not have an XDP program attached to it, its network driver says: "I don't know what this raw memory frame is. I only accept skbs!" and it silently drops your SYN-ACK in the trash.
+To fix this, we must force the Switch's network driver to allocate XDP receive queues. We do this by attaching a completely empty, dummy XDP program (which just returns XDP_PASS) to the switch ports. This tells the Switch, "Hey, expect raw XDP frames and convert them properly."
+
+### Artificial capping
+
+n the 1990s, a flood of packets would trigger a hardware interrupt for every single packet. A ping flood would instantly lock the CPU at 100% (an "Interrupt Storm"), crashing the server.
+
+To fix this, Linux introduced NAPI (New API). Under NAPI, when traffic is high, the network card driver disables hardware interrupts and switches to "Polling Mode."
+The kernel wakes up a SoftIRQ thread (which is what your mpstat is measuring), looks at the network card, and says: "I will process a maximum of 64 packets (the NAPI budget), and then I am going back to sleep so user-space applications can run."
+
+Your CPU is at 7.64% because the kernel is artificially capping it. It refuses to spend more time processing network packets, protecting the rest of the operating system.
+
+2. The Ring Buffer (The Invisible Clog)
+
+Between your network card (the veth driver) and the Linux IP stack is a fixed-size queue in memory called the RX Ring Buffer.
+
+During the Baseline_Smurf attack:
+
+    hping3 blasts millions of packets per second at the Victim.
+
+    The packets fly into the Victim's RX Ring Buffer.
+
+    The CPU wakes up (SoftIRQ), processes its budget of 64 packets, and goes back to sleep.
+
+    Because packets are arriving 10,000x faster than the CPU is reading them, the Ring Buffer completely fills up in milliseconds.
+
+3. The "Tail Drop" (Why drops don't use CPU)
+
+What happens when a packet arrives at a Ring Buffer that is already 100% full?
+The network card driver performs a Tail Drop. It simply overwrites the memory address or discards the frame instantly.
+
+    Allocating an sk_buff (what the kernel does to read a packet) costs thousands of CPU cycles.
+
+    Tail Dropping a packet costs zero CPU cycles. It is just a dropped pointer in hardware/driver memory.
+
+Because the interface is tail-dropping millions of packets silently, the CPU doesn't have to process them. This is why the CPU stays low.
+
+
+### Checksum problems
+
+The "Blank Check" Checksum Paradox
+
+To explain why your bpf_csum_diff corrupted the packet, we have to look at how Linux optimizes virtual networks.
+
+Calculating a TCP checksum requires adding up every single byte in the packet. Doing this in software is computationally expensive. Therefore, modern operating systems use Hardware Offloading—they leave the checksum field blank (0x0000), send the packet to the physical Network Interface Card (NIC), and the NIC's silicon chip calculates and fills in the checksum at lightning speed just before the packet hits the physical copper wire.
+
+But veth cables don't have physical silicon chips; they are just memory tunnels in the kernel.
+To save CPU, the Linux kernel relies on a feature called CHECKSUM_PARTIAL. When the Client sends a packet through a veth tunnel, the kernel leaves the checksum field blank (0x0000) and attaches a hidden tag that says: "Trust me, I generated this locally. Assume the checksum is correct and don't bother calculating it."
+
+The XDP Collision:
+XDP executes at the lowest possible driver level, intercepting the raw memory of the packet.
+
+    Your XDP program receives the Client's SYN packet. The packet's TCP checksum field is 0x0000.
+
+    To save CPU, your code doesn't calculate a new checksum from scratch. It uses bpf_csum_diff. This function calculates the mathematical difference between a SYN and a SYN-ACK, and adds that difference to the existing checksum.
+
+    The math looks like this: 0x0000 (Existing) + 0x0112 (The SYN-ACK Diff) = 0x0112.
+
+    Your XDP program bounces the packet back to the Client with a checksum of 0x0112.
+
+    The Client receives the packet. Because it's an incoming packet, the Client's kernel strictly validates it. It adds up all the bytes, realizes the true checksum should be something like 0xA4B2, compares it to your 0x0112, declares the packet corrupted, and drops it.
+
+### Failing Goodput
+
+The trace_pipe proves that during your manual run, the Client's IP (10.0.0.4) was already inside the BPF map before iperf3 even sent its first data packet.
+How did it get there? When you run scripts manually, the BPF map state persists in memory. A previous failed attempt triggered your code to add the IP to the map. When you ran iperf3 again, XDP saw the IP in the map, returned XDP_PASS, and bypassed the SYN cookie logic. Once again, the Linux kernel handled the actual SYN and successfully established the connection.
+The Sterile Benchmark Reality
+
+This completely explains why the automated run_benchmarks.sh fails with 0.00 Mbps.
+
+    The script wipes the environment clean and clears the BPF map.
+
+    The Client sends a SYN.
+
+    Because the map is empty, your XDP code intercepts the SYN and bounces the SYN-ACK.
+
+    The Client sends the final ACK. XDP validates it, adds the IP to the map, and passes the ACK to the kernel.
+
+    The kernel receives an ACK without ever seeing a SYN, panics, and fires a TCP RST.
+
+    iperf3 immediately dies and logs a fatal error.
+
+    The Goodput locks in at 0.00 Mbps.
+
+Your XDP program successfully survived the DDoS and successfully verified the legitimate Client—but the act of verifying it killed the application's first attempt to connect.
+The Enterprise Crossroads
+
+Because you cannot create a kernel socket from raw XDP, a pure, stateless XDP firewall inherently acts as a "sacrificial gate." The first connection attempt fails to establish, but whitelists the IP so that the second attempt succeeds.
+
+### The 3-Core Pinned Architecture
+
 
 
 ### Comparisons

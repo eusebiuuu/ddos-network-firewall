@@ -73,3 +73,5 @@ This is a critical concept for your current studies: Standard XDP only runs on I
 
 - sudo ip netns exec victim netstat -antp
 - sudo ip netns exec victim ./xdp_firewall --unblock 10.0.0.1
+
+sudo cat /sys/kernel/debug/tracing/trace_pipe

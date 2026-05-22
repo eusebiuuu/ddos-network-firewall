@@ -37,6 +37,9 @@ plot:
 benchmarks:
 	sudo ./scripts/run_benchmarks.sh
 
+testenv:
+	sudo ./scripts/setup_testenv.sh
+
 clean:
 	rm -f $(APP) $(SRC_DIR)/*.bpf.o $(SRC_DIR)/*.skel.h
 	rm -rf $(LIBBPF_DESTDIR)
