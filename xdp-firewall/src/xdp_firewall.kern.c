@@ -12,23 +12,23 @@
 #define TCP_RST  0x04
 #define TCP_ACK  0x10
 
-#define MAX_GLOBAL_SYNS_PER_SEC 10000
-#define ONE_SECOND_NS 1000000000ULL
+// #define MAX_GLOBAL_SYNS_PER_SEC 10000
+// #define ONE_SECOND_NS 1000000000ULL
 
 static const __u32 COOKIE_SECRET = 0xDEADBEEF;
 
-struct rl_state {
-    __u64 last_time; // Timestamp in nanoseconds
-    __u32 count;     // Number of SYNs seen in the current window
-};
+// struct rl_state {
+//     __u64 last_time; // Timestamp in nanoseconds
+//     __u32 count;     // Number of SYNs seen in the current window
+// };
 
 // Global Array Map (Only 1 element needed)
-struct {
-    __uint(type, BPF_MAP_TYPE_ARRAY);
-    __type(key, __u32);
-    __type(value, struct rl_state);
-    __uint(max_entries, 1); 
-} global_syn_limit_map SEC(".maps");
+// struct {
+//     __uint(type, BPF_MAP_TYPE_ARRAY);
+//     __type(key, __u32);
+//     __type(value, struct rl_state);
+//     __uint(max_entries, 1); 
+// } global_syn_limit_map SEC(".maps");
 
 
 // Stats Map
@@ -200,34 +200,34 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
     }
 
     // Rate Limiting (UDP & ICMP)
-    if (proto == IPPROTO_UDP || proto == IPPROTO_ICMP) {
-        struct rate_key rkey = { .src_ip = src_ip, .proto = proto };
-        struct rate_val *rval = bpf_map_lookup_elem(&rate_state, &rkey);
-        __u64 now = bpf_ktime_get_ns();
+    // if (proto == IPPROTO_UDP || proto == IPPROTO_ICMP) {
+    //     struct rate_key rkey = { .src_ip = src_ip, .proto = proto };
+    //     struct rate_val *rval = bpf_map_lookup_elem(&rate_state, &rkey);
+    //     __u64 now = bpf_ktime_get_ns();
 
-        if (!rval) {
-            // First packet from this IP/Proto: initialize state
-            struct rate_val new_val = { .count = 1, .window_start_ns = now };
-            bpf_map_update_elem(&rate_state, &rkey, &new_val, BPF_ANY);
-        } else {
-            // Existing state: check if window expired
-            if (now - rval->window_start_ns > WINDOW_SIZE_NS) {
-                rval->count = 1;
-                rval->window_start_ns = now;
-            } else {
-                rval->count++;
-                __u64 threshold = (proto == IPPROTO_UDP) ? UDP_RATE_THRESHOLD : ICMP_RATE_THRESHOLD;
+    //     if (!rval) {
+    //         // First packet from this IP/Proto: initialize state
+    //         struct rate_val new_val = { .count = 1, .window_start_ns = now };
+    //         bpf_map_update_elem(&rate_state, &rkey, &new_val, BPF_ANY);
+    //     } else {
+    //         // Existing state: check if window expired
+    //         if (now - rval->window_start_ns > WINDOW_SIZE_NS) {
+    //             rval->count = 1;
+    //             rval->window_start_ns = now;
+    //         } else {
+    //             rval->count++;
+    //             __u64 threshold = (proto == IPPROTO_UDP) ? UDP_RATE_THRESHOLD : ICMP_RATE_THRESHOLD;
                 
-                // Threshold crossed: Block and Drop
-                if (rval->count > threshold) {
-                    __u8 reason = (proto == IPPROTO_UDP) ? REASON_UDP_FLOOD : REASON_ICMP_FLOOD;
-                    bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
-                    record_action(ACTION_DROP);
-                    return XDP_DROP;
-                }
-            }
-        }
-    }
+    //             // Threshold crossed: Block and Drop
+    //             if (rval->count > threshold) {
+    //                 __u8 reason = (proto == IPPROTO_UDP) ? REASON_UDP_FLOOD : REASON_ICMP_FLOOD;
+    //                 bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
+    //                 record_action(ACTION_DROP);
+    //                 return XDP_DROP;
+    //             }
+    //         }
+    //     }
+    // }
 
     // SYN AUTHENTICATION & WHITELIST
     if (proto == IPPROTO_TCP) {
@@ -249,28 +249,28 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
         // Unverified IP sends a pure SYN
         if ((*tcp_flags & TCP_SYN) && !(*tcp_flags & TCP_ACK)) {
             
-            // --- 1. GLOBAL RATE LIMITER (ANTI-AMPLIFICATION) ---
-            __u32 key = 0; // We only use index 0 for the global counter
-            struct rl_state *rl = bpf_map_lookup_elem(&global_syn_limit_map, &key);
+            // // --- 1. GLOBAL RATE LIMITER (ANTI-AMPLIFICATION) ---
+            // __u32 key = 0; // We only use index 0 for the global counter
+            // struct rl_state *rl = bpf_map_lookup_elem(&global_syn_limit_map, &key);
             
-            if (rl) {
-                __u64 now = bpf_ktime_get_ns();
+            // if (rl) {
+            //     __u64 now = bpf_ktime_get_ns();
                 
-                if (now - rl->last_time > ONE_SECOND_NS) {
-                    // More than 1 second passed, reset the global bucket
-                    rl->last_time = now;
-                    rl->count = 1;
-                } else {
-                    // Still within the 1-second window, increment global count
-                    rl->count++;
-                    if (rl->count > MAX_GLOBAL_SYNS_PER_SEC) {
-                        // SERVER IS UNDER ATTACK. 
-                        // We hit the safe global limit. Drop all further SYNs to save CPU.
-                        // record_action(ACTION_DROP);
-                        return XDP_DROP;
-                    }
-                }
-            }
+            //     if (now - rl->last_time > ONE_SECOND_NS) {
+            //         // More than 1 second passed, reset the global bucket
+            //         rl->last_time = now;
+            //         rl->count = 1;
+            //     } else {
+            //         // Still within the 1-second window, increment global count
+            //         rl->count++;
+            //         if (rl->count > MAX_GLOBAL_SYNS_PER_SEC) {
+            //             // SERVER IS UNDER ATTACK. 
+            //             // We hit the safe global limit. Drop all further SYNs to save CPU.
+            //             // record_action(ACTION_DROP);
+            //             return XDP_DROP;
+            //         }
+            //     }
+            // }
             __u32 cookie = calc_syncookie(ip->saddr, ip->daddr, tcp->source, tcp->dest);
             
             // bpf_printk("XDP: Received SYN. Generated Cookie: %u\n", cookie);

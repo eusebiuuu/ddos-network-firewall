@@ -47,6 +47,16 @@ run_attack_scenario() {
     ip netns exec victim sysctl -w net.core.netdev_budget=2000 > /dev/null 2>&1
     ip netns exec victim sysctl -w net.core.netdev_budget_usecs=10000 > /dev/null 2>&1
 
+    # ip netns exec victim sysctl -w net.ipv4.tcp_max_syn_backlog=2048 > /dev/null 2>&1
+    # ip netns exec victim sysctl -w net.core.somaxconn=2048 > /dev/null 2>&1
+
+    ip netns exec victim sysctl -w net.core.default_qdisc=fq > /dev/null 2>&1
+    ip netns exec client sysctl -w net.core.default_qdisc=fq > /dev/null 2>&1
+    
+    # Step 2: Enable the BBR algorithm
+    ip netns exec victim sysctl -w net.ipv4.tcp_congestion_control=bbr > /dev/null 2>&1
+    ip netns exec client sysctl -w net.ipv4.tcp_congestion_control=bbr > /dev/null 2>&1
+
     # ==========================================
     # 2. WAKE UP VIRTUAL CABLES (MUST HAPPEN FIRST)
     # ==========================================
@@ -57,6 +67,12 @@ run_attack_scenario() {
     ip netns exec client ping -c 1 -W 1 $VICTIM_IP > /dev/null 2>&1
 
     ip netns exec victim ip route add default via $ATTACKER_IP > /dev/null 2>&1
+
+    ip netns exec victim bash -c 'echo 2 > /sys/class/net/veth-victim/queues/rx-0/rps_cpus'
+
+    # ip netns exec victim ip link set dev veth-victim txqueuelen 100000 > /dev/null 2>&1
+    # ip netns exec client ip link set dev veth-client txqueuelen 100000 > /dev/null 2>&1
+    # ip netns exec attacker ip link set dev veth-attacker txqueuelen 100000 > /dev/null 2>&1
     sleep 1 
     
     # ==========================================
@@ -64,10 +80,18 @@ run_attack_scenario() {
     # ==========================================
     echo "Initiating DDoS flood..."
     ATTACK_PIDS=()
-    for i in {1..4}; do
-        ip netns exec attacker taskset -c 0 $attack_cmd > /dev/null 2>&1 &
-        ATTACK_PIDS+=($!)
-    done
+    
+    # Check if we are using the kernel-space pktgen script or user-space hping3
+    if [[ "$attack_cmd" == *"pktgen"* ]]; then
+        # pktgen is a kernel module, it only needs to be triggered once
+        ip netns exec attacker $attack_cmd
+    else
+        # hping3 is user-space, so we parallelize it across 4 threads
+        for i in {1..4}; do
+            ip netns exec attacker taskset -c 0 $attack_cmd > /dev/null 2>&1 &
+            ATTACK_PIDS+=($!)
+        done
+    fi
     
     # ==========================================
     # 4. THE SATURATION WINDOW (CRITICAL)
@@ -107,18 +131,19 @@ run_attack_scenario() {
     kill "${ATTACK_PIDS[@]}" 2>/dev/null || true
     kill -9 $PYTHON_PID 2>/dev/null
     wait $MPSTAT_PID 2>/dev/null
-    
+    ip netns exec attacker bash -c 'echo "stop" > /proc/net/pktgen/pgctrl' 2>/dev/null || true
+
     SOFT_COL=$(grep -i "CPU" benchmark/mpstat_$scenario_name.txt | head -n 1 | awk '{for(i=1;i<=NF;i++) if($i=="%soft") print i}')
     if [ -z "$SOFT_COL" ]; then SOFT_COL=8; fi
     
-    avg_softirq=$(grep "Average" benchmark/mpstat_$scenario_name.txt | awk -v col="$SOFT_COL" '$2 == "0" {print $col}')
+    avg_softirq=$(grep "Average" benchmark/mpstat_$scenario_name.txt | awk -v col="$SOFT_COL" '$2 == "1" {print $col}')
     goodput=$(/home/eusebiuu/.local/bin/uv run benchmarks_parser.py benchmark/iperf_$scenario_name.json)
 
     echo "$scenario_name,$avg_softirq,$goodput,$RX_TOTAL" >> $RESULTS_FILE
     
     echo "Result: CPU SoftIRQ = $avg_softirq% | Goodput = $goodput Mbps"
     echo "Total Raw Packets Ingested by Victim: $RX_TOTAL packets"
-    
+
     cleanup
 }
 
@@ -126,17 +151,12 @@ echo "Starting Benchmark Suite..."
 mkdir -p benchmark
 cleanup
 
-# # --- GROUP 0: XDP DROP ---
-
-# ip netns exec victim ip link set dev veth-victim xdpgeneric obj ./src/xdp_drop.bpf.o sec xdp
-# run_attack_scenario "XDP_DROP" "$SYN_FLOOD"
-
 # --- GROUP 1: SYN FLOOD ---
-# run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
+run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
 
-# echo "Applying iptables SYN drop rule..."
-# ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
-# run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
+echo "Applying iptables SYN drop rule..."
+ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
+run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
 
 echo "Attaching XDP Firewall..."
 ip netns exec victim ./xdp_firewall veth-victim &
@@ -145,43 +165,43 @@ sleep 2
 run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
 kill -9 $XDP_PID 2>/dev/null
 
-# # --- GROUP 2: PING OF DEATH ---
-# run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
+# --- GROUP 2: PING OF DEATH ---
+run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
 
-# echo "Applying iptables PoD drop rule..."
-# ip netns exec victim iptables -F 2>/dev/null
-# ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
-# run_attack_scenario "iptables_PoD" "$POD_ATTACK"
+echo "Applying iptables PoD drop rule..."
+ip netns exec victim iptables -F 2>/dev/null
+ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
+run_attack_scenario "iptables_PoD" "$POD_ATTACK"
 
-# ip netns exec victim ./xdp_firewall veth-victim &
-# XDP_PID=$!
-# sleep 2
-# run_attack_scenario "XDP_PoD" "$POD_ATTACK"
-# kill -9 $XDP_PID 2>/dev/null
+ip netns exec victim ./xdp_firewall veth-victim &
+XDP_PID=$!
+sleep 2
+run_attack_scenario "XDP_PoD" "$POD_ATTACK"
+kill -9 $XDP_PID 2>/dev/null
 
 # --- GROUP 3: SMURF ATTACK ---
-# run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
+run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
 
-# echo "Applying iptables Smurf drop rule..."
-# ip netns exec victim iptables -F 2>/dev/null
-# ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
-# run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
+echo "Applying iptables Smurf drop rule..."
+ip netns exec victim iptables -F 2>/dev/null
+ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
+run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
 
-# echo "Attaching XDP Firewall to Victim AND Amplifier..."
-# # Protect the Victim (Endpoint Defense for SYN/PoD)
-# ip netns exec victim ./xdp_firewall veth-victim &
-# XDP_VIC_PID=$!
+echo "Attaching XDP Firewall to Victim AND Amplifier..."
+# Protect the Victim (Endpoint Defense for SYN/PoD)
+ip netns exec victim ./xdp_firewall veth-victim &
+XDP_VIC_PID=$!
 
-# # Protect the Amplifier (Infrastructure Defense for Smurf)
-# ip netns exec amplifier ./xdp_firewall veth-amplifier &
-# XDP_AMP_PID=$!
+# Protect the Amplifier (Infrastructure Defense for Smurf)
+ip netns exec amplifier ./xdp_firewall veth-amplifier &
+XDP_AMP_PID=$!
 
-# sleep 2
-# run_attack_scenario "XDP_Smurf" "$SMURF_ATTACK"
+sleep 2
+run_attack_scenario "XDP_Smurf" "$SMURF_ATTACK"
 
-# # Clean up both firewalls
-# kill -9 $XDP_VIC_PID 2>/dev/null
-# kill -9 $XDP_AMP_PID 2>/dev/null
+# Clean up both firewalls
+kill -9 $XDP_VIC_PID 2>/dev/null
+kill -9 $XDP_AMP_PID 2>/dev/null
 
 echo "=========================================="
 echo "Benchmarks complete! Results saved to $RESULTS_FILE"
