@@ -1,12 +1,13 @@
 ### Gathering Results
 
-- Fix the metrics: packets dropped / consumed by each scenario & cpu usage and goodput & run multiple times and automate taking the average & plotting python program
-- improve iptables: Use iptables to drop the traffic and measure the CPU again. It will still be high because sk_buffs are still being created.
-- Add amplifier metrics
+- why do the baseline and iptables have perfect goodput
+
+- Test PoD and Smurf Attack better & amplifier metrics
+- Rate limiter on UDP and ICMP metrics
+- Add packets dropped / consumed by each scenario
 - Better metrics: compare 1Mb, to 100Mb, to 1Gb
 - Build scenarios
 - Are some broadcast requests sent to the amplifier good?
-- Understand the networking linux commands - what protocols each command does & more
 - Create graphs and statistics
 - is the code thread-safe?
 

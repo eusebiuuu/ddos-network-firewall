@@ -7,9 +7,9 @@ LIBBPF_DESTDIR = $(abspath $(LIBBPF_SRC)/build)
 LIBBPF_OBJ = $(LIBBPF_DESTDIR)/usr/lib/libbpf.a
 LIBBPF_INCLUDE = $(LIBBPF_DESTDIR)/usr/include
 
-.PHONY: all clean libbpf plot
+.PHONY: all clean libbpf plot benchmarks testenv
 
-all: $(APP) $(SRC_DIR)/xdp_pass.bpf.o
+all: $(APP) $(SRC_DIR)/xdp_pass.bpf.o $(SRC_DIR)/xdp_drop.bpf.o
 
 # Compile the modern libbpf locally and force standard paths
 $(LIBBPF_OBJ):
@@ -17,6 +17,10 @@ $(LIBBPF_OBJ):
 
 # Compile the pure pass-only dummy program for benchmarks
 $(SRC_DIR)/xdp_pass.bpf.o: $(SRC_DIR)/xdp_pass.kern.c
+	clang -g -O2 -target bpf -D__TARGET_ARCH_x86 -I. -c $< -o $@
+
+# Compile the pure drop-only dummy program for benchmarks
+$(SRC_DIR)/xdp_drop.bpf.o: $(SRC_DIR)/xdp_drop.kern.c
 	clang -g -O2 -target bpf -D__TARGET_ARCH_x86 -I. -c $< -o $@
 
 # Step 1: Compile the kernel eBPF code

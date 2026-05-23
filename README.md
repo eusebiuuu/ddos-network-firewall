@@ -28,6 +28,10 @@
 - sudo apt install iperf3 sysstat python3-matplotlib python3-pandas
 - full setup
 
+### Linux Commands
+
+- Understand the networking linux commands - what protocols each command does & more
+
 ### Notions
 
 - ICMP flood attacks
@@ -196,10 +200,99 @@ Because you cannot create a kernel socket from raw XDP, a pure, stateless XDP fi
 
 ### The 3-Core Pinned Architecture
 
+### Software Networks vs Hardware Networks
+
+The Autopsy: The veth Trap
+
+When you use a real hardware Network Interface Card (NIC), it receives electrical signals and uses hardware queues to trigger a SoftIRQ on whichever CPU core you specify.
+
+A veth pair does not have hardware queues. It is purely a software construct. In the Linux kernel, to maximize cache locality and speed, the veth driver forces the receiver's SoftIRQ to process on the exact same CPU core that the sender used to transmit the packet.
+
+Because you pinned your attacker (hping3) to Core 0, the Linux kernel forced the Victim's incoming packet processing to also happen on Core 0.
+Why RPS (Receive Packet Steering) Failed
+
+You correctly applied RPS to push traffic to Core 1, but it didn't work for two reasons:
+
+    XDP Architecture: XDP executes at the lowest possible level of the driver stack. It intercepts the packet the microsecond it touches the veth interface on Core 0. If XDP drops the packet, it dies on Core 0. RPS operates higher up in the network stack, meaning RPS never even gets a chance to see the XDP-dropped packets.
+
+    Baseline Saturation: Even without XDP, the initial NAPI polling (the kernel reading the packets off the virtual wire) must happen on Core 0 before RPS can move them to Core 1. Under a massive flood, Core 0 gets completely overwhelmed just pulling the packets off the wire, trapping the SoftIRQ on Core 0.
+
+Look at your Baseline and iptables results. Why are they taking less CPU (33-37%) when they ingest more packets? Because the Linux networking stack is cheating.
+
+When the Baseline kernel tries to reply to 3.5 million SYNs, the outgoing SYN-ACK packets go into a buffer called the Queueing Discipline (qdisc). Under a massive DDoS, this qdisc fills up in a matter of milliseconds. Once it's full, the kernel silently drops the outgoing SYN-ACKs inside the buffer. It doesn't actually transmit them, so it saves massive amounts of CPU.
+
+Your XDP program does not use the qdisc.
+XDP_TX completely bypasses the kernel's queueing disciplines and violently forces the network card driver to transmit the packet.
+
+You permitted 10,000 SYNs per second. Over the duration of your test, your firewall mathematically generated and successfully forced the virtual cable to transmit 200,004 SYN Cookies. Pushing 200,000 raw packets across the wire via XDP_TX is what is generating your 40.80% SoftIRQ.
+
+It is absolutely not the SYN cookie math keeping the CPU at 28%. Because of the rate limiter you just implemented, your firewall only performed the math 20,004 times out of 8.1 million packets.
+
+The 28% CPU usage is the "Virtual Wire Penalty".
+Because you are using veth (Virtual Ethernet) cables instead of physical Network Interface Cards (NICs), there is no hardware chip to process the incoming electrical signals. Instead, the Linux kernel has to use CPU cycles just to pull the raw memory buffers off the virtual wire via a mechanism called NAPI (New API) polling.
+
+XDP is intercepting and dropping the packets the millisecond they leave the NAPI poll, but the CPU still has to do the polling.
+If you were running this exact same XDP code on a physical bare-metal server with a native eBPF-compatible NIC (like a Mellanox or Intel card), the NIC driver would drop the packet in hardware before the CPU even wakes up. On bare metal, your CPU usage would be < 2%. In a virtual namespace, 28% is the absolute physical floor for processing 8.1 million packets.
+
+### NAPI Threads
+
+You have just hit the hard boundary between physical hardware and virtualized software.
+
+While Threaded NAPI is a standard, supported feature for physical bare-metal Network Interface Cards (NICs like Intel, Broadcom, or Mellanox), the veth (Virtual Ethernet) driver in many Linux kernels explicitly rejects the threaded flag.
+
+Because a veth cable is purely a software construct with no physical hardware interrupts to manage, the kernel driver throws an EOPNOTSUPP (Operation not supported) error when you try to force it into a threaded polling mode. It insists on handling the NAPI polling via the standard SoftIRQ on the same core the sender used (Core 0).
+
+bash: line 1: echo: write error: Operation not supported
+
+
+### Why 28% is minimum possible
+
+The Reality of Virtual Network Interfaces (veth)
+
+If you were on a physical, bare-metal server with a high-end SmartNIC (like a Mellanox card) that supported Native or Offloaded XDP, the network card's onboard hardware chip would look at the packet, see your XDP program, and vaporize it directly on the silicon. The packet would never touch the operating system, and your CPU usage would literally be 0%.
+
+But you are using a veth (Virtual Ethernet) interface inside a Linux namespace. A veth interface has no hardware chip. It is 100% software.
+
+When your 4 parallel hping3 instances fire millions of packets down that virtual cable, the Linux kernel must perform the following actions per packet on Core 0 before your XDP program even runs:
+
+    Context Switch / Inter-Process Communication: The packet must be moved from the memory space of the Attacker namespace into the memory space of the Victim namespace.
+
+    NAPI Allocation: The kernel's driver framework (NAPI) must allocate a lightweight chunk of memory (a pointer page) to hold the incoming raw frame.
+
+    Interrupt Handling: The kernel triggers a SoftIRQ to alert the system that new bytes have just arrived on the virtual wire and need to be read.
+
+Your XDP_DROP program executes right after Step 3. It intercepts the pointer, says return XDP_DROP;, and prevents Steps 4 through 10 (allocating a massive sk_buff structure, parsing Layer 3/4 headers, running iptables, running routing tables, etc.).
+
+That 28% SoftIRQ is the raw, un-bypassable CPU cost of Steps 1, 2, and 3.
+Think of it like a physical mailroom:
+
+    Traditional Linux Network Stack (Baseline): A mail carrier drops off millions of letters. Your receptionist opens every letter, reads it, writes it into a state logbook, verifies the address, and then throws it in the trash. (Takes massive memory and CPU).
+
+    XDP Firewall / XDP Drop: The mail carrier drops off millions of letters. Your receptionist stands at the door, glances at the envelope, and instantly throws it into a recycling bin without opening it. (Takes much less CPU).
+
+    The 28% Bottleneck: Even though the receptionist is throwing the letters away instantly without opening them, the mail carrier still has to physically carry the heavy bags of mail up the stairs and dump them on the floor. The physical act of dumping the letters into the room is what is taking up 28% of Core 0's energy.
+
+### ARP Drought
+
+Before hping3 can blast millions of IP packets down a virtual cable, the Attacker's Linux kernel has to ask a fundamental question: "What is the physical MAC address of the Victim's IP?"
+
+To find out, the Attacker broadcasts an ARP Request (ARP, Request who-has 10.0.0.2).
+
+    The ARP request travels down the cable and hits veth-victim.
+
+    Your pure XDP_DROP program instantly intercepts it and deletes it.
+
+    The Victim's actual operating system never sees the ARP request, so it never sends an ARP Reply.
+
+    Because the Attacker's kernel can never resolve the MAC address, hping3 refuses to send a single packet. It just sits there, completely blind, unable to form a layer-2 frame.
+
+The exact same thing happened to your iperf3 client. The 3 packets you caught in your metrics engine were just the initial blind ARP discovery attempts before both namespaces completely gave up. The attack never even started, which is why your CPU is at 0.00%.
 
 
 ### Comparisons
 
 
 Find similar papers
+
+### Possible Questions (bioinfo)
 

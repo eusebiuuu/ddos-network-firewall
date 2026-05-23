@@ -38,6 +38,7 @@ ip link add veth-attacker type veth peer name br-att
 ip link add veth-victim type veth peer name br-vic
 ip link add veth-amplifier type veth peer name br-amp
 ip link add veth-client type veth peer name br-cli
+ip netns exec victim bash -c 'echo 2 > /sys/class/net/veth-victim/queues/rx-0/rps_cpus'
 
 # 4. Plug the cables into the computers
 ip link set veth-attacker netns attacker
@@ -115,6 +116,17 @@ ip netns exec victim sysctl -w net.ipv4.tcp_syncookies=0 > /dev/null
 ip netns exec victim sysctl -w net.core.netdev_max_backlog=100000 > /dev/null
 ip netns exec victim sysctl -w net.ipv4.tcp_max_syn_backlog=100000 > /dev/null
 
+# ip netns exec victim sysctl -w net.ipv4.conf.all.rp_filter=0 > /dev/null 2>&1
+# ip netns exec victim sysctl -w net.ipv4.conf.veth-victim/rp_filter=0 > /dev/null 2>&1
+
+# # Blow open the connection queues so the kernel tries to process everything
+# ip netns exec victim sysctl -w net.ipv4.tcp_max_syn_backlog=100000 > /dev/null 2>&1
+# ip netns exec victim sysctl -w net.core.somaxconn=100000 > /dev/null 2>&1
+
+# # Increase maximum network receive memory allocation
+# ip netns exec victim sysctl -w net.core.rmem_max=67108864 > /dev/null 2>&1
+# ip netns exec victim sysctl -w net.ipv4.tcp_rmem="4096 87380 67108864" > /dev/null 2>&1
+
 # Force the CPU to process 10,000 packets per cycle instead of 300
 ip netns exec victim sysctl -w net.core.netdev_budget=10000 > /dev/null
 # Force the CPU to spend up to 50,000 microseconds in SoftIRQ before sleeping
@@ -122,6 +134,8 @@ ip netns exec victim sysctl -w net.core.netdev_budget_usecs=50000 > /dev/null
 
 # Make the Amplifier vulnerable to Smurf Attacks (so it replies to broadcasts)
 ip netns exec amplifier sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=0 > /dev/null
+
+ip netns exec victim sysctl -w net.ipv4.tcp_syncookies=0 > /dev/null 2>&1
 
 # --- THE FIX: Disable Checksum Offloading and Strict Routing ---
 ip netns exec attacker sysctl -w net.ipv4.conf.all.rp_filter=0 > /dev/null

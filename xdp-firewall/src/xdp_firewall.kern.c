@@ -12,7 +12,24 @@
 #define TCP_RST  0x04
 #define TCP_ACK  0x10
 
+#define MAX_GLOBAL_SYNS_PER_SEC 10000
+#define ONE_SECOND_NS 1000000000ULL
+
 static const __u32 COOKIE_SECRET = 0xDEADBEEF;
+
+struct rl_state {
+    __u64 last_time; // Timestamp in nanoseconds
+    __u32 count;     // Number of SYNs seen in the current window
+};
+
+// Global Array Map (Only 1 element needed)
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __type(key, __u32);
+    __type(value, struct rl_state);
+    __uint(max_entries, 1); 
+} global_syn_limit_map SEC(".maps");
+
 
 // Stats Map
 struct {
@@ -136,13 +153,13 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
     __u32 src_ip = ip->saddr;
     __u8 proto = ip->protocol;
 
-    bpf_printk("1. PACKET ARRIVED: IP %x | Proto: %u\n", src_ip, proto);
+    // bpf_printk("1. PACKET ARRIVED: IP %x | Proto: %u\n", src_ip, proto);
 
     // Check Blocklist
     __u8 *blocked_reason = bpf_map_lookup_elem(&blocklist, &src_ip);
     if (blocked_reason) {
-        bpf_printk("2. FATAL: Dropped by Blocklist! Reason: %u\n", *blocked_reason);
-        record_action(ACTION_DROP);
+        // bpf_printk("2. FATAL: Dropped by Blocklist! Reason: %u\n", *blocked_reason);
+        // record_action(ACTION_DROP);
         return XDP_DROP;
     }
 
@@ -219,18 +236,41 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
 
         __u8 *tcp_flags = ((__u8 *)tcp) + 13;
 
-        bpf_printk("3. TCP DETECTED: Flags = 0x%x\n", *tcp_flags);
+        // bpf_printk("3. TCP DETECTED: Flags = 0x%x\n", *tcp_flags);
 
         // Whitelist Check
         __u64 *is_verified = bpf_map_lookup_elem(&verified_ips, &src_ip);
         if (is_verified) {
-            bpf_printk("4. PASS: IP is Whitelisted!\n");
+            // bpf_printk("4. PASS: IP is Whitelisted!\n");
             record_action(ACTION_PASS);
             return XDP_PASS;
         }
 
         // Unverified IP sends a pure SYN
         if ((*tcp_flags & TCP_SYN) && !(*tcp_flags & TCP_ACK)) {
+            
+            // --- 1. GLOBAL RATE LIMITER (ANTI-AMPLIFICATION) ---
+            __u32 key = 0; // We only use index 0 for the global counter
+            struct rl_state *rl = bpf_map_lookup_elem(&global_syn_limit_map, &key);
+            
+            if (rl) {
+                __u64 now = bpf_ktime_get_ns();
+                
+                if (now - rl->last_time > ONE_SECOND_NS) {
+                    // More than 1 second passed, reset the global bucket
+                    rl->last_time = now;
+                    rl->count = 1;
+                } else {
+                    // Still within the 1-second window, increment global count
+                    rl->count++;
+                    if (rl->count > MAX_GLOBAL_SYNS_PER_SEC) {
+                        // SERVER IS UNDER ATTACK. 
+                        // We hit the safe global limit. Drop all further SYNs to save CPU.
+                        // record_action(ACTION_DROP);
+                        return XDP_DROP;
+                    }
+                }
+            }
             __u32 cookie = calc_syncookie(ip->saddr, ip->daddr, tcp->source, tcp->dest);
             
             // bpf_printk("XDP: Received SYN. Generated Cookie: %u\n", cookie);
@@ -266,7 +306,7 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
             __u32 expected_cookie = calc_syncookie(ip->saddr, ip->daddr, tcp->source, tcp->dest);
             __u32 received_cookie = bpf_ntohl(tcp->ack_seq) - 1;
 
-            bpf_printk("XDP: Received ACK! Expected: %u, Got: %u\n", expected_cookie, received_cookie);
+            // bpf_printk("XDP: Received ACK! Expected: %u, Got: %u\n", expected_cookie, received_cookie);
             
             if (received_cookie == expected_cookie) {
                 // bpf_printk("XDP: SUCCESS! IP Whitelisted. Sending RST.\n");
@@ -304,7 +344,7 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
             }
         }
 
-        bpf_printk("5. FATAL: TCP Packet fell through to default drop. Flags: 0x%x\n", *tcp_flags);
+        // bpf_printk("5. FATAL: TCP Packet fell through to default drop. Flags: 0x%x\n", *tcp_flags);
         record_action(ACTION_DROP);
         return XDP_DROP;
     }
