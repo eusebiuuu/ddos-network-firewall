@@ -289,6 +289,34 @@ To find out, the Attacker broadcasts an ARP Request (ARP, Request who-has 10.0.0
 The exact same thing happened to your iperf3 client. The 3 packets you caught in your metrics engine were just the initial blind ARP discovery attempts before both namespaces completely gave up. The attack never even started, which is why your CPU is at 0.00%.
 
 
+### XDP Rate Limiter
+
+If a firewall uses a Global Rate Limiter to protect CPU usage, an attacker simply has to send enough volume to keep the rate limit permanently maxed out. This turns the firewall into a weapon against its own network, locking out legitimate users.
+
+To achieve 100% deterministic, flawless Goodput under a massive volumetric flood, an XDP firewall must abandon the global rate limiter and rely entirely on the stateless cryptography of the SYN cookie—trading CPU cycles (XDP_TX) for guaranteed availability.
+
+### No dropping packets shown for performance reasons
+
+### Line that changes everything
+
+- why did the baseline and iptables had perfect goodput
+`ip netns exec victim ip route add default via $ATTACKER_IP > /dev/null 2>&1`
+
+### 8Mb vs 10Mb
+
+To prove this definitively, we can swap the client and victim's TCP algorithm from CUBIC to BBR (Bottleneck Bandwidth and Round-trip propagation time).
+
+Unlike CUBIC, BBR does not care about latency or micro-delays. It only slows down if it physically detects missing packets. Because your diagnostics prove there are zero packet drops in the XDP path, BBR will aggressively ignore the CPU jitter and push a flawless 10 Mbps every single time.
+
+The CUBIC Way (Before): The client sends a packet. The CPU is busy generating XDP SYN cookies, so the packet sits in a buffer for 2 milliseconds. CUBIC sees the RTT spike, assumes a router somewhere is dropping packets, and panics, dropping your speed to 8 Mbps.
+
+The BBR Way (Now): The client sends a packet. The CPU is busy, and the packet is delayed by 2 milliseconds. BBR receives the eventual acknowledgment, looks at the math, and says: "The packet was delayed, but it was NOT dropped. The pipe is still physically wide enough." BBR refuses to throttle the transmission window and aggressively shoves the next packets through at the full 10 Mbps rate.
+
+### Raw Packets on XDP
+
+- sent cookies
+- one way for baseline and iptables vs two ways for xdp
+
 ### Comparisons
 
 
