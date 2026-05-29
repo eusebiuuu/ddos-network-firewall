@@ -1,10 +1,9 @@
-### Gathering Results
-
-- Better metrics: compare 1Mb, to 100Mb, to 1Gb
-- Build scenarios
 
 ### Polishing
 
+- Get rid of nondeterminism & better metrics gathering
+- Better metrics: compare 1Mb, to 100Mb, to 1Gb
+- Build scenarios
 - Create graphs and statistics
 - is the code thread-safe?
 - Are some broadcast requests sent to the amplifier good?
