@@ -200,34 +200,34 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
     }
 
     // Rate Limiting (UDP & ICMP)
-    // if (proto == IPPROTO_UDP || proto == IPPROTO_ICMP) {
-    //     struct rate_key rkey = { .src_ip = src_ip, .proto = proto };
-    //     struct rate_val *rval = bpf_map_lookup_elem(&rate_state, &rkey);
-    //     __u64 now = bpf_ktime_get_ns();
+    if (proto == IPPROTO_UDP || proto == IPPROTO_ICMP) {
+        struct rate_key rkey = { .src_ip = src_ip, .proto = proto };
+        struct rate_val *rval = bpf_map_lookup_elem(&rate_state, &rkey);
+        __u64 now = bpf_ktime_get_ns();
 
-    //     if (!rval) {
-    //         // First packet from this IP/Proto: initialize state
-    //         struct rate_val new_val = { .count = 1, .window_start_ns = now };
-    //         bpf_map_update_elem(&rate_state, &rkey, &new_val, BPF_ANY);
-    //     } else {
-    //         // Existing state: check if window expired
-    //         if (now - rval->window_start_ns > WINDOW_SIZE_NS) {
-    //             rval->count = 1;
-    //             rval->window_start_ns = now;
-    //         } else {
-    //             rval->count++;
-    //             __u64 threshold = (proto == IPPROTO_UDP) ? UDP_RATE_THRESHOLD : ICMP_RATE_THRESHOLD;
+        if (!rval) {
+            // First packet from this IP/Proto: initialize state
+            struct rate_val new_val = { .count = 1, .window_start_ns = now };
+            bpf_map_update_elem(&rate_state, &rkey, &new_val, BPF_ANY);
+        } else {
+            // Existing state: check if window expired
+            if (now - rval->window_start_ns > WINDOW_SIZE_NS) {
+                rval->count = 1;
+                rval->window_start_ns = now;
+            } else {
+                rval->count++;
+                __u64 threshold = (proto == IPPROTO_UDP) ? UDP_RATE_THRESHOLD : ICMP_RATE_THRESHOLD;
                 
-    //             // Threshold crossed: Block and Drop
-    //             if (rval->count > threshold) {
-    //                 __u8 reason = (proto == IPPROTO_UDP) ? REASON_UDP_FLOOD : REASON_ICMP_FLOOD;
-    //                 bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
-    //                 record_action(ACTION_DROP);
-    //                 return XDP_DROP;
-    //             }
-    //         }
-    //     }
-    // }
+                // Threshold crossed: Block and Drop
+                if (rval->count > threshold) {
+                    __u8 reason = (proto == IPPROTO_UDP) ? REASON_UDP_FLOOD : REASON_ICMP_FLOOD;
+                    bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
+                    record_action(ACTION_DROP);
+                    return XDP_DROP;
+                }
+            }
+        }
+    }
 
     // SYN AUTHENTICATION & WHITELIST
     if (proto == IPPROTO_TCP) {
