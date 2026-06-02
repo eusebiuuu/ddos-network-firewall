@@ -136,26 +136,26 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
     // Smurf Attack
     if (proto == IPPROTO_ICMP) {
         // record_action(ACTION_DROP);
-        return XDP_DROP;
-        // struct icmphdr *icmp = data + sizeof(*eth) + sizeof(*ip);
+        // return XDP_DROP;
+        struct icmphdr *icmp = data + sizeof(*eth) + sizeof(*ip);
         
-        // // Strict verifier bounds check before reading the ICMP header
-        // if (data + sizeof(*eth) + sizeof(*ip) + sizeof(*icmp) > data_end) {
-        //     return XDP_PASS;
-        // }
+        // Strict verifier bounds check before reading the ICMP header
+        if (data + sizeof(*eth) + sizeof(*ip) + sizeof(*icmp) > data_end) {
+            return XDP_PASS;
+        }
         
-        // if (icmp->type == ICMP_ECHO) {
-        //     // Convert destination IP to host byte order for easier octet parsing
-        //     __u32 dst = bpf_ntohl(ip->daddr);
+        if (icmp->type == ICMP_ECHO) {
+            // Convert destination IP to host byte order for easier octet parsing
+            __u32 dst = bpf_ntohl(ip->daddr);
             
-        //     // Check if destination is global broadcast (255.255.255.255) OR subnet broadcast (ending in .255)
-        //     if (dst == 0xFFFFFFFF || (dst & 0xFF) == 0xFF) {
-        //         __u8 reason = REASON_SMURF_ATTACK;
-        //         // bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
-        //         record_action(ACTION_DROP);
-        //         return XDP_DROP;
-        //     }
-        // }
+            // Check if destination is global broadcast (255.255.255.255) OR subnet broadcast (ending in .255)
+            if (dst == 0xFFFFFFFF || (dst & 0xFF) == 0xFF) {
+                __u8 reason = REASON_SMURF_ATTACK;
+                // bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
+                record_action(ACTION_DROP);
+                return XDP_DROP;
+            }
+        }
     }
 
     // SYN AUTHENTICATION & WHITELIST

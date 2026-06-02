@@ -1,90 +1,91 @@
 import pandas as pd
 import matplotlib.pyplot as plt
-import numpy as np
-import sys
+import seaborn as sns
+import glob
 import os
 
 def main():
-    csv_file = 'benchmark/results.csv'
+    # 1. Find all 9 CSV files matching the pattern
+    # Adjust the path if your files are in a specific directory like 'benchmark/'
+    csv_files = glob.glob("benchmark/results_*.csv")
     
-    if not os.path.exists(csv_file):
-        print(f"Error: Could not find {csv_file}. Run the benchmarks first.")
-        sys.exit(1)
+    if not csv_files:
+        print("Error: No CSV files found matching 'results_*.csv'")
+        return
 
-    # 1. Load and clean the data
-    df = pd.read_csv(csv_file)
-    df.columns = df.columns.str.strip()
+    print(f"Found {len(csv_files)} result files. Combining data...")
 
-    # 2. Parse the Scenario names (e.g., 'Baseline_SYN' -> 'Baseline' and 'SYN')
-    # This splits the string at the underscore.
-    try:
-        df[['Protection', 'Attack_Type']] = df['Scenario'].str.extract(r'([^_]+)_(.*)')
-    except Exception as e:
-        print("Error parsing Scenario names. Ensure they match the 'Protection_Attack' format.")
-        sys.exit(1)
-
-    # 3. Define the academic layout and colors
-    protection_order = ['Baseline', 'iptables', 'XDP']
-    attack_order = ['SYN', 'PoD', 'Smurf']
-    
-    # Red for vulnerable, Orange for legacy, Green for state-of-the-art
-    colors = {'Baseline': '#e74c3c', 'iptables': '#f39c12', 'XDP': '#2ecc71'}
-
-    # 4. Set up the figure (3 side-by-side subplots)
-    fig, axes = plt.subplots(1, 3, figsize=(18, 6))
-    fig.suptitle('Mitigation Efficacy Across Attack Vectors', fontsize=16, fontweight='bold', y=0.98)
-
-    metrics = [
-        ('CPU_SoftIRQ_%', 'CPU SoftIRQ (%)', axes[0]),
-        ('Goodput_Mbps', 'Application Goodput (Mbps)', axes[1]),
-        ('Raw_RX_Packets', 'Raw RX Packets (Millions)', axes[2])
-    ]
-
-    x = np.arange(len(attack_order))  # Label locations on X axis
-    width = 0.25                      # Width of the bars
-
-    # 5. Generate the grouped bars for each metric
-    for metric_col, y_label, ax in metrics:
-        multiplier = 0
+    # 2. Read and combine all CSVs
+    df_list = []
+    for file in csv_files:
+        df = pd.read_csv(file)
+        df_list.append(df)
         
-        for protection in protection_order:
-            # Filter data for this specific protection type (e.g., just 'XDP')
-            subset = df[df['Protection'] == protection].set_index('Attack_Type')
-            
-            # Ensure the order is exactly SYN, PoD, Smurf (fills missing data with 0)
-            subset = subset.reindex(attack_order, fill_value=0)
-            values = subset[metric_col].values
-            
-            # Format the millions for the Packets chart so the Y-axis is readable
-            if metric_col == 'Raw_RX_Packets':
-                values = values / 1_000_000
-                
-            offset = width * multiplier
-            rects = ax.bar(x + offset, values, width, 
-                           label=protection, color=colors[protection], 
-                           edgecolor='black', linewidth=1.2)
-            
-            multiplier += 1
+    # Concatenate all individual dataframes into one master dataframe
+    data = pd.concat(df_list, ignore_index=True)
 
-        # Subplot styling
-        ax.set_ylabel(y_label, fontweight='bold', fontsize=12)
-        ax.set_title(y_label.split('(')[0].strip(), fontweight='bold', fontsize=14)
-        ax.set_xticks(x + width, attack_order, fontsize=12)
-        ax.grid(axis='y', linestyle='--', alpha=0.7)
-        ax.set_axisbelow(True) # Put gridlines behind the bars
+    # 3. Parse the 'Scenario' column into 'Mitigation' and 'Attack'
+    # E.g., 'XDP_SYN' splits into 'XDP' and 'SYN'
+    data[['Mitigation', 'Attack']] = data['Scenario'].str.split('_', n=1, expand=True)
 
-    # 6. Add a single, clean legend at the top
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.90), 
-               ncol=3, fontsize=12, frameon=True, shadow=True)
+    # Enforce a logical order for the categorical plots
+    mitigation_order = ['Baseline', 'iptables', 'XDP']
+    attack_order = ['SYN', 'Smurf', 'PoD']
 
-    # Adjust layout to prevent overlap
-    plt.tight_layout(rect=[0, 0, 1, 0.85])
+    # 4. Set up the plotting style
+    sns.set_theme(style="whitegrid")
+    
+    # Create a figure with 3 subplots side-by-side (1 row, 3 columns)
+    fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+    fig.suptitle('DDoS Mitigation Performance: Baseline vs iptables vs XDP', fontsize=16, fontweight='bold', y=1.05)
 
-    # 7. Save outputs (PDF is best for LaTeX/Thesis insertion)
-    plt.savefig('benchmark/thesis_results_chart.png', dpi=300)
-    plt.savefig('benchmark/thesis_results_chart.pdf')
-    print("Success! Charts generated: benchmark/thesis_results_chart.png (and .pdf)")
+    # --- PLOT 1: CPU SoftIRQ ---
+    sns.barplot(
+        data=data, x='Attack', y='CPU_SoftIRQ_%', 
+        hue='Mitigation', hue_order=mitigation_order, order=attack_order, 
+        ax=axes[0], palette=['#e74c3c', '#f1c40f', '#2ecc71'] # Red, Yellow, Green
+    )
+    axes[0].set_title('CPU SoftIRQ Usage (%)', fontsize=14)
+    axes[0].set_ylabel('SoftIRQ %')
+    axes[0].set_xlabel('Attack Vector')
 
-if __name__ == '__main__':
+    # --- PLOT 2: Client Goodput ---
+    sns.barplot(
+        data=data, x='Attack', y='Goodput_Mbps', 
+        hue='Mitigation', hue_order=mitigation_order, order=attack_order, 
+        ax=axes[1], palette=['#e74c3c', '#f1c40f', '#2ecc71']
+    )
+    axes[1].set_title('Legitimate Client Goodput (Mbps)', fontsize=14)
+    axes[1].set_ylabel('Goodput (Mbps)')
+    axes[1].set_xlabel('Attack Vector')
+    
+    # Add a dashed line showing the 10 Mbps theoretical max
+    axes[1].axhline(10.0, ls='--', color='gray', alpha=0.7, label='Theoretical Max (10 Mbps)')
+    
+    # --- PLOT 3: Raw RX Packets ---
+    sns.barplot(
+        data=data, x='Attack', y='Raw_RX_Packets', 
+        hue='Mitigation', hue_order=mitigation_order, order=attack_order, 
+        ax=axes[2], palette=['#e74c3c', '#f1c40f', '#2ecc71']
+    )
+    axes[2].set_title('Raw Packets Ingested by Network Stack', fontsize=14)
+    axes[2].set_ylabel('Packet Count')
+    axes[2].set_xlabel('Attack Vector')
+    
+    # Format Y-axis to show millions cleanly (e.g., 2.5M instead of 2500000)
+    axes[2].yaxis.set_major_formatter(plt.FuncFormatter(lambda x, loc: f"{x/1e6:.1f}M" if x >= 1e6 else f"{x:,.0f}"))
+
+    # Cleanup legends (only need one primary legend, but keeping them separate can be fine. Let's tidy it up)
+    axes[0].get_legend().remove()
+    axes[1].legend(loc='lower right') # Includes the theoretical max line
+    axes[2].legend(title='Defense Layer', loc='upper right')
+
+    # 5. Save and display
+    plt.tight_layout()
+    output_filename = "benchmark/benchmark_results_combined.png"
+    plt.savefig(output_filename, dpi=300, bbox_inches='tight')
+    print(f"Successfully generated plot: {output_filename}")
+    plt.show()
+
+if __name__ == "__main__":
     main()

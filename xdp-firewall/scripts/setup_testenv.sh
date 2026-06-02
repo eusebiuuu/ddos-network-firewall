@@ -84,10 +84,17 @@ ip netns exec attacker ip link set lo up
 ip netns exec victim ip link set lo up
 ip netns exec amplifier ip link set lo up
 
-ip netns exec switch ip link set dev br-cli xdp obj src/xdp_pass.bpf.o sec xdp > /dev/null 2>&1
-ip netns exec switch ip link set dev br-att xdp obj src/xdp_pass.bpf.o sec xdp > /dev/null 2>&1
-ip netns exec switch ip link set dev br-vic xdp obj src/xdp_pass.bpf.o sec xdp > /dev/null 2>&1
-ip netns exec switch ip link set dev br-amp xdp obj src/xdp_pass.bpf.o sec xdp > /dev/null 2>&1
+# ip netns exec switch ip link set dev br-cli xdp obj src/xdp_pass.bpf.o sec xdp > /dev/null 2>&1
+# ip netns exec switch ip link set dev br-att xdp obj src/xdp_switch_shield.bpf.o sec xdp
+# # ip netns exec switch ip link set dev br-att xdp obj src/xdp_pass.bpf.o sec xdp > /dev/null 2>&1
+# ip netns exec switch ip link set dev br-vic xdp obj src/xdp_pass.bpf.o sec xdp > /dev/null 2>&1
+# ip netns exec switch ip link set dev br-amp xdp obj src/xdp_pass.bpf.o sec xdp > /dev/null 2>&1
+
+ip -n switch link set dev br-cli xdp obj src/xdp_pass.bpf.o sec xdp
+ip -n switch link set dev br-att xdp obj src/xdp_pass.bpf.o sec xdp
+# ip -n switch link set dev br-att xdp obj src/xdp_switch_shield.bpf.o sec xdp
+ip -n switch link set dev br-vic xdp obj src/xdp_pass.bpf.o sec xdp
+ip -n switch link set dev br-amp xdp obj src/xdp_pass.bpf.o sec xdp
 
 ip netns exec victim bash -c 'echo ffffffff > /sys/class/net/veth-victim/queues/rx-0/rps_cpus' 2>/dev/null
 
@@ -134,6 +141,7 @@ ip netns exec victim sysctl -w net.core.netdev_budget_usecs=50000 > /dev/null
 
 # Make the Amplifier vulnerable to Smurf Attacks (so it replies to broadcasts)
 ip netns exec amplifier sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=0 > /dev/null
+ip netns exec victim sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=0 > /dev/null
 
 ip netns exec victim sysctl -w net.ipv4.tcp_syncookies=0 > /dev/null 2>&1
 

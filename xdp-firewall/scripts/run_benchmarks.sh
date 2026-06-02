@@ -8,7 +8,7 @@ CLIENT_IP="10.0.0.4"
 
 SYN_FLOOD="hping3 -I veth-attacker -S -p 5201 --flood --rand-source $VICTIM_IP"
 POD_ATTACK="hping3 -I veth-attacker --icmp --frag -d 56000 --flood --rand-source $VICTIM_IP"
-SMURF_ATTACK="hping3 -I veth-attacker --icmp --spoof $VICTIM_IP $AMPLIFIER_IP --flood"
+SMURF_ATTACK="hping3 -I veth-attacker --icmp --spoof $VICTIM_IP 10.0.0.255 --flood"
 
 if [ "$EUID" -ne 0 ]; then
   echo "Please run as root"
@@ -151,41 +151,41 @@ echo "Starting Benchmark Suite..."
 mkdir -p benchmark
 cleanup
 
-# # --- GROUP 1: SYN FLOOD ---
-# run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
+# --- GROUP 1: SYN FLOOD ---
+run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
 
-# echo "Applying iptables SYN drop rule..."
-# ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
-# run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
+echo "Applying iptables SYN drop rule..."
+ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
+run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
 
-# echo "Attaching XDP Firewall..."
-# ip netns exec victim ./xdp_firewall veth-victim &
-# XDP_PID=$!
-# sleep 2
-# run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
-# kill -9 $XDP_PID 2>/dev/null
+echo "Attaching XDP Firewall..."
+ip netns exec victim ./xdp_firewall veth-victim &
+XDP_PID=$!
+sleep 2
+run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
+kill -9 $XDP_PID 2>/dev/null
 
-# # --- GROUP 2: PING OF DEATH ---
-# run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
+# --- GROUP 2: PING OF DEATH ---
+run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
 
-# echo "Applying iptables PoD drop rule..."
-# ip netns exec victim iptables -F 2>/dev/null
-# ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
-# run_attack_scenario "iptables_PoD" "$POD_ATTACK"
+echo "Applying iptables PoD drop rule..."
+ip netns exec victim iptables -F 2>/dev/null
+ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
+run_attack_scenario "iptables_PoD" "$POD_ATTACK"
 
-# ip netns exec victim ./xdp_firewall veth-victim &
-# XDP_PID=$!
-# sleep 2
-# run_attack_scenario "XDP_PoD" "$POD_ATTACK"
-# kill -9 $XDP_PID 2>/dev/null
+ip netns exec victim ./xdp_firewall veth-victim &
+XDP_PID=$!
+sleep 2
+run_attack_scenario "XDP_PoD" "$POD_ATTACK"
+kill -9 $XDP_PID 2>/dev/null
 
-# # --- GROUP 3: SMURF ATTACK ---
-# run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
+# --- GROUP 3: SMURF ATTACK ---
+run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
 
-# echo "Applying iptables Smurf drop rule..."
-# ip netns exec victim iptables -F 2>/dev/null
-# ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
-# run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
+echo "Applying iptables Smurf drop rule..."
+ip netns exec victim iptables -F 2>/dev/null
+ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
+run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
 
 echo "Attaching XDP Firewall to Victim AND Amplifier..."
 # Protect the Victim (Endpoint Defense for SYN/PoD)
@@ -196,12 +196,17 @@ XDP_VIC_PID=$!
 ip netns exec amplifier ./xdp_firewall veth-amplifier &
 XDP_AMP_PID=$!
 
+sudo ip -n switch link set dev br-att xdp off
+ip netns exec switch ./xdp_firewall br-att &
+XDP_BR_PID=$!
+
 sleep 2
 run_attack_scenario "XDP_Smurf" "$SMURF_ATTACK"
 
 # Clean up both firewalls
 kill -9 $XDP_VIC_PID 2>/dev/null
 kill -9 $XDP_AMP_PID 2>/dev/null
+kill -9 $XDP_BR_PID 2>/dev/null
 
 echo "=========================================="
 echo "Benchmarks complete! Results saved to results_*.csv files"
