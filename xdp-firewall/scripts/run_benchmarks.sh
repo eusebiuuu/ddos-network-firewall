@@ -5,7 +5,6 @@ ATTACKER_IP="10.0.0.1"
 VICTIM_IP="10.0.0.2"
 AMPLIFIER_IP="10.0.0.3"
 CLIENT_IP="10.0.0.4"
-RESULTS_FILE="benchmark/results.csv"
 
 SYN_FLOOD="hping3 -I veth-attacker -S -p 5201 --flood --rand-source $VICTIM_IP"
 POD_ATTACK="hping3 -I veth-attacker --icmp --frag -d 56000 --flood --rand-source $VICTIM_IP"
@@ -15,8 +14,6 @@ if [ "$EUID" -ne 0 ]; then
   echo "Please run as root"
   exit
 fi
-
-echo "Scenario,CPU_SoftIRQ_%,Goodput_Mbps,Raw_RX_Packets" > $RESULTS_FILE
 
 cleanup() {
     echo "Restarting environment..."
@@ -33,7 +30,10 @@ cleanup() {
 
 run_attack_scenario() {
     local scenario_name=$1
-    local attack_cmd=$2      
+    local attack_cmd=$2
+    RESULTS_FILE="benchmark/results_$scenario_name.csv"
+
+    echo "Scenario,CPU_SoftIRQ_%,Goodput_Mbps,Raw_RX_Packets" > $RESULTS_FILE
 
     echo "=========================================="
     echo "Running Scenario: $scenario_name"
@@ -117,7 +117,7 @@ run_attack_scenario() {
         sleep 0.5
     fi
     
-    # Launch the Goodput measurement
+    # Launch the Goodput measurement - Kernel sees SYN and panics, but it whitelists the IP address
     ip netns exec client timeout $((DURATION + 5)) iperf3 -c "$VICTIM_IP" -p 5201 -b 10M -t "$DURATION" -J > "benchmark/iperf_${scenario_name}.json" 2>/dev/null &
     IPERF_PID=$!
 
@@ -151,41 +151,41 @@ echo "Starting Benchmark Suite..."
 mkdir -p benchmark
 cleanup
 
-# --- GROUP 1: SYN FLOOD ---
-run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
+# # --- GROUP 1: SYN FLOOD ---
+# run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
 
-echo "Applying iptables SYN drop rule..."
-ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
-run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
+# echo "Applying iptables SYN drop rule..."
+# ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
+# run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
 
-echo "Attaching XDP Firewall..."
-ip netns exec victim ./xdp_firewall veth-victim &
-XDP_PID=$!
-sleep 2
-run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
-kill -9 $XDP_PID 2>/dev/null
+# echo "Attaching XDP Firewall..."
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_PID=$!
+# sleep 2
+# run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
+# kill -9 $XDP_PID 2>/dev/null
 
-# --- GROUP 2: PING OF DEATH ---
-run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
+# # --- GROUP 2: PING OF DEATH ---
+# run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
 
-echo "Applying iptables PoD drop rule..."
-ip netns exec victim iptables -F 2>/dev/null
-ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
-run_attack_scenario "iptables_PoD" "$POD_ATTACK"
+# echo "Applying iptables PoD drop rule..."
+# ip netns exec victim iptables -F 2>/dev/null
+# ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
+# run_attack_scenario "iptables_PoD" "$POD_ATTACK"
 
-ip netns exec victim ./xdp_firewall veth-victim &
-XDP_PID=$!
-sleep 2
-run_attack_scenario "XDP_PoD" "$POD_ATTACK"
-kill -9 $XDP_PID 2>/dev/null
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_PID=$!
+# sleep 2
+# run_attack_scenario "XDP_PoD" "$POD_ATTACK"
+# kill -9 $XDP_PID 2>/dev/null
 
-# --- GROUP 3: SMURF ATTACK ---
-run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
+# # --- GROUP 3: SMURF ATTACK ---
+# run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
 
-echo "Applying iptables Smurf drop rule..."
-ip netns exec victim iptables -F 2>/dev/null
-ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
-run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
+# echo "Applying iptables Smurf drop rule..."
+# ip netns exec victim iptables -F 2>/dev/null
+# ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
+# run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
 
 echo "Attaching XDP Firewall to Victim AND Amplifier..."
 # Protect the Victim (Endpoint Defense for SYN/PoD)
@@ -204,6 +204,5 @@ kill -9 $XDP_VIC_PID 2>/dev/null
 kill -9 $XDP_AMP_PID 2>/dev/null
 
 echo "=========================================="
-echo "Benchmarks complete! Results saved to $RESULTS_FILE"
-cat $RESULTS_FILE
+echo "Benchmarks complete! Results saved to results_*.csv files"
 

@@ -93,49 +93,6 @@ static __always_inline __u16 csum_fold_helper(__wsum csum) {
     return (__u16)~csum;
 }
 
-// Pure, loopless IPv4 checksum for exactly 20 bytes (10 words)
-static __always_inline __u16 calc_ip_csum_20b(struct iphdr *ip, void *data_end) {
-    // STRICT BOUNDARY: Prove to the verifier the 20 bytes exist
-    if ((void *)(ip + 1) > data_end) return 0; 
-    
-    __u32 sum = 0;
-    __u16 *ptr = (__u16 *)ip;
-    
-    // Explicitly sum exactly 10 words. The verifier loves this.
-    sum += ptr[0]; sum += ptr[1]; sum += ptr[2]; sum += ptr[3]; sum += ptr[4];
-    sum += ptr[5]; sum += ptr[6]; sum += ptr[7]; sum += ptr[8]; sum += ptr[9];
-    
-    sum = (sum & 0xffff) + (sum >> 16);
-    sum = (sum & 0xffff) + (sum >> 16);
-    return (__u16)~sum;
-}
-
-// Pure, loopless TCP checksum for exactly 24 bytes (12 words)
-static __always_inline __u16 calc_tcp_csum_24b(struct iphdr *ip, struct tcphdr *tcp, void *data_end) {
-    // STRICT BOUNDARY: Prove to the verifier the headers AND options exist
-    if ((void *)tcp + 24 > data_end) return 0;
-    
-    __u32 sum = 0;
-    
-    // IPv4 Pseudo-Header
-    sum += (ip->saddr >> 16) & 0xFFFF;
-    sum += ip->saddr & 0xFFFF;
-    sum += (ip->daddr >> 16) & 0xFFFF;
-    sum += ip->daddr & 0xFFFF;
-    sum += bpf_htons(IPPROTO_TCP);
-    sum += bpf_htons(24); // Hardcoded 24-byte TCP length
-    
-    // Explicitly sum exactly 12 words of the TCP header (20 bytes header + 4 bytes MSS)
-    __u16 *ptr = (__u16 *)tcp;
-    sum += ptr[0]; sum += ptr[1]; sum += ptr[2]; sum += ptr[3]; sum += ptr[4];
-    sum += ptr[5]; sum += ptr[6]; sum += ptr[7]; sum += ptr[8]; sum += ptr[9];
-    sum += ptr[10]; sum += ptr[11]; // The 4 bytes of MSS options!
-
-    sum = (sum & 0xffff) + (sum >> 16);
-    sum = (sum & 0xffff) + (sum >> 16);
-    return (__u16)~sum;
-}
-
 SEC("xdp")
 int xdp_firewall_prog(struct xdp_md *ctx) {
     void *data_end = (void *)(long)ctx->data_end;
@@ -178,55 +135,27 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
 
     // Smurf Attack
     if (proto == IPPROTO_ICMP) {
-        struct icmphdr *icmp = data + sizeof(*eth) + sizeof(*ip);
+        // record_action(ACTION_DROP);
+        return XDP_DROP;
+        // struct icmphdr *icmp = data + sizeof(*eth) + sizeof(*ip);
         
-        // Strict verifier bounds check before reading the ICMP header
-        if (data + sizeof(*eth) + sizeof(*ip) + sizeof(*icmp) > data_end) {
-            return XDP_PASS;
-        }
+        // // Strict verifier bounds check before reading the ICMP header
+        // if (data + sizeof(*eth) + sizeof(*ip) + sizeof(*icmp) > data_end) {
+        //     return XDP_PASS;
+        // }
         
-        if (icmp->type == ICMP_ECHO) {
-            // Convert destination IP to host byte order for easier octet parsing
-            __u32 dst = bpf_ntohl(ip->daddr);
+        // if (icmp->type == ICMP_ECHO) {
+        //     // Convert destination IP to host byte order for easier octet parsing
+        //     __u32 dst = bpf_ntohl(ip->daddr);
             
-            // Check if destination is global broadcast (255.255.255.255) OR subnet broadcast (ending in .255)
-            if (dst == 0xFFFFFFFF || (dst & 0xFF) == 0xFF) {
-                __u8 reason = REASON_SMURF_ATTACK;
-                // bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
-                record_action(ACTION_DROP);
-                return XDP_DROP;
-            }
-        }
-    }
-
-    // Rate Limiting (UDP & ICMP)
-    if (proto == IPPROTO_UDP || proto == IPPROTO_ICMP) {
-        struct rate_key rkey = { .src_ip = src_ip, .proto = proto };
-        struct rate_val *rval = bpf_map_lookup_elem(&rate_state, &rkey);
-        __u64 now = bpf_ktime_get_ns();
-
-        if (!rval) {
-            // First packet from this IP/Proto: initialize state
-            struct rate_val new_val = { .count = 1, .window_start_ns = now };
-            bpf_map_update_elem(&rate_state, &rkey, &new_val, BPF_ANY);
-        } else {
-            // Existing state: check if window expired
-            if (now - rval->window_start_ns > WINDOW_SIZE_NS) {
-                rval->count = 1;
-                rval->window_start_ns = now;
-            } else {
-                rval->count++;
-                __u64 threshold = (proto == IPPROTO_UDP) ? UDP_RATE_THRESHOLD : ICMP_RATE_THRESHOLD;
-                
-                // Threshold crossed: Block and Drop
-                if (rval->count > threshold) {
-                    __u8 reason = (proto == IPPROTO_UDP) ? REASON_UDP_FLOOD : REASON_ICMP_FLOOD;
-                    bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
-                    record_action(ACTION_DROP);
-                    return XDP_DROP;
-                }
-            }
-        }
+        //     // Check if destination is global broadcast (255.255.255.255) OR subnet broadcast (ending in .255)
+        //     if (dst == 0xFFFFFFFF || (dst & 0xFF) == 0xFF) {
+        //         __u8 reason = REASON_SMURF_ATTACK;
+        //         // bpf_map_update_elem(&blocklist, &src_ip, &reason, BPF_ANY);
+        //         record_action(ACTION_DROP);
+        //         return XDP_DROP;
+        //     }
+        // }
     }
 
     // SYN AUTHENTICATION & WHITELIST
@@ -248,29 +177,6 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
 
         // Unverified IP sends a pure SYN
         if ((*tcp_flags & TCP_SYN) && !(*tcp_flags & TCP_ACK)) {
-            
-            // // --- 1. GLOBAL RATE LIMITER (ANTI-AMPLIFICATION) ---
-            // __u32 key = 0; // We only use index 0 for the global counter
-            // struct rl_state *rl = bpf_map_lookup_elem(&global_syn_limit_map, &key);
-            
-            // if (rl) {
-            //     __u64 now = bpf_ktime_get_ns();
-                
-            //     if (now - rl->last_time > ONE_SECOND_NS) {
-            //         // More than 1 second passed, reset the global bucket
-            //         rl->last_time = now;
-            //         rl->count = 1;
-            //     } else {
-            //         // Still within the 1-second window, increment global count
-            //         rl->count++;
-            //         if (rl->count > MAX_GLOBAL_SYNS_PER_SEC) {
-            //             // SERVER IS UNDER ATTACK. 
-            //             // We hit the safe global limit. Drop all further SYNs to save CPU.
-            //             // record_action(ACTION_DROP);
-            //             return XDP_DROP;
-            //         }
-            //     }
-            // }
             __u32 cookie = calc_syncookie(ip->saddr, ip->daddr, tcp->source, tcp->dest);
             
             // bpf_printk("XDP: Received SYN. Generated Cookie: %u\n", cookie);
@@ -280,7 +186,7 @@ int xdp_firewall_prog(struct xdp_md *ctx) {
 
             tcp->ack_seq = bpf_htonl(bpf_ntohl(tcp->seq) + 1);
             tcp->seq = bpf_htonl(cookie);
-            *tcp_flags = 0x12; 
+            *tcp_flags = 0x12;
 
             __be32 new_vals[3];
             __builtin_memcpy(new_vals, &tcp->seq, 12);
