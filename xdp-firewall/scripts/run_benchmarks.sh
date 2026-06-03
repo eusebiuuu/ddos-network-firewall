@@ -3,8 +3,7 @@
 DURATION=20
 ATTACKER_IP="10.0.0.1"
 VICTIM_IP="10.0.0.2"
-AMPLIFIER_IP="10.0.0.3"
-CLIENT_IP="10.0.0.4"
+CLIENT_IP="10.0.0.3"
 
 SYN_FLOOD="hping3 -I veth-attacker -S -p 5201 --flood --rand-source $VICTIM_IP"
 POD_ATTACK="hping3 -I veth-attacker --icmp --frag -d 56000 --flood --rand-source $VICTIM_IP"
@@ -33,7 +32,7 @@ run_attack_scenario() {
     local attack_cmd=$2
     RESULTS_FILE="benchmark/results_$scenario_name.csv"
 
-    echo "Scenario,CPU_SoftIRQ_%,Goodput_Mbps,Raw_RX_Packets" > $RESULTS_FILE
+    echo "Scenario,CPU_SoftIRQ_%,Goodput_Mbps,Raw_RX_Bytes" > $RESULTS_FILE
 
     echo "=========================================="
     echo "Running Scenario: $scenario_name"
@@ -111,6 +110,7 @@ run_attack_scenario() {
     MPSTAT_PID=$!
     
     RX_START=$(ip netns exec victim cat /sys/class/net/veth-victim/statistics/rx_packets)
+    BYTES_START=$(ip netns exec victim cat /sys/class/net/veth-victim/statistics/rx_bytes)
 
     if [[ "$scenario_name" == XDP_* ]]; then
         # The Sacrificial Knock
@@ -126,7 +126,10 @@ run_attack_scenario() {
     wait $IPERF_PID
     
     RX_END=$(ip netns exec victim cat /sys/class/net/veth-victim/statistics/rx_packets)
+    BYTES_END=$(ip netns exec victim cat /sys/class/net/veth-victim/statistics/rx_bytes)
+    
     RX_TOTAL=$((RX_END - RX_START))
+    BYTES_TOTAL=$((BYTES_END - BYTES_START))
     
     # 7. TEARDOWN
     kill "${ATTACK_PIDS[@]}" 2>/dev/null || true
@@ -140,10 +143,11 @@ run_attack_scenario() {
     avg_softirq=$(grep "Average" benchmark/mpstat_$scenario_name.txt | awk -v col="$SOFT_COL" '$2 == "1" {print $col}')
     goodput=$(/home/eusebiuu/.local/bin/uv run scripts/benchmarks_parser.py benchmark/iperf_$scenario_name.json)
 
-    echo "$scenario_name,$avg_softirq,$goodput,$RX_TOTAL" >> $RESULTS_FILE
+    echo "$scenario_name,$avg_softirq,$goodput,$BYTES_TOTAL" >> $RESULTS_FILE
     
     echo "Result: CPU SoftIRQ = $avg_softirq% | Goodput = $goodput Mbps"
     echo "Total Raw Packets Ingested by Victim: $RX_TOTAL packets"
+    echo "Total Raw Bytes Ingested by Victim: $BYTES_TOTAL packets"
 
     cleanup
 }
@@ -188,7 +192,7 @@ cleanup
 # ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
 # run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
 
-echo "Attaching XDP Firewall to Victim AND Amplifier..."
+echo "Attaching XDP Firewall to Victim AND SWITCH..."
 
 ip netns exec victim ./xdp_firewall veth-victim &
 XDP_VIC_PID=$!

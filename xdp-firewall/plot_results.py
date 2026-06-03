@@ -76,7 +76,7 @@ def main():
     # ==========================================
     plt.figure(figsize=(8, 6))
     ax = sns.barplot(
-        data=data, x='Attack', y='Raw_RX_Packets', 
+        data=data, x='Attack', y='Raw_RX_Bytes', 
         hue='Mitigation', hue_order=mitigation_order, order=attack_order, 
         palette=custom_palette
     )
