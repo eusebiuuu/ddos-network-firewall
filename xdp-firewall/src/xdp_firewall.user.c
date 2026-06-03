@@ -94,27 +94,27 @@ int main(int argc, char **argv) {
     __u64 *values_pass = calloc(ncpus, sizeof(__u64));
     __u64 *values_drop = calloc(ncpus, sizeof(__u64));
     __u64 *values_tx   = calloc(ncpus, sizeof(__u64)); /* Added for TX */
-    int stats_fd = bpf_map__fd(skel->maps.stats);
+    // int stats_fd = bpf_map__fd(skel->maps.stats);
 
     while (!exiting) {
         sleep(2);
-        __u32 key_pass = ACTION_PASS;
-        __u32 key_drop = ACTION_DROP;
-        __u32 key_tx   = ACTION_TX;
-        __u64 total_pass = 0, total_drop = 0, total_tx = 0;
+        // __u32 key_pass = ACTION_PASS;
+        // __u32 key_drop = ACTION_DROP;
+        // __u32 key_tx   = ACTION_TX;
+        // __u64 total_pass = 0, total_drop = 0, total_tx = 0;
 
-        if (bpf_map_lookup_elem(stats_fd, &key_pass, values_pass) == 0 &&
-            bpf_map_lookup_elem(stats_fd, &key_drop, values_drop) == 0 &&
-            bpf_map_lookup_elem(stats_fd, &key_tx, values_tx) == 0) {
+        // if (bpf_map_lookup_elem(stats_fd, &key_pass, values_pass) == 0 &&
+        //     bpf_map_lookup_elem(stats_fd, &key_drop, values_drop) == 0 &&
+        //     bpf_map_lookup_elem(stats_fd, &key_tx, values_tx) == 0) {
             
-            for (int i = 0; i < ncpus; i++) {
-                total_pass += values_pass[i];
-                total_drop += values_drop[i];
-                total_tx   += values_tx[i];
-            }
-            printf("Packets [Passed: %llu | Dropped: %llu | TX (SYN Cookies): %llu]\n", 
-                    total_pass, total_drop, total_tx);
-        }
+        //     for (int i = 0; i < ncpus; i++) {
+        //         total_pass += values_pass[i];
+        //         total_drop += values_drop[i];
+        //         total_tx   += values_tx[i];
+        //     }
+        //     printf("Packets [Passed: %llu | Dropped: %llu | TX (SYN Cookies): %llu]\n", 
+        //             total_pass, total_drop, total_tx);
+        // }
     }
 
     free(values_pass);

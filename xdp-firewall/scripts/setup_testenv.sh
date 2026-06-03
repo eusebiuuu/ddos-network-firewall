@@ -140,8 +140,8 @@ ip netns exec victim sysctl -w net.core.netdev_budget=10000 > /dev/null
 ip netns exec victim sysctl -w net.core.netdev_budget_usecs=50000 > /dev/null
 
 # Make the Amplifier vulnerable to Smurf Attacks (so it replies to broadcasts)
-ip netns exec amplifier sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=0 > /dev/null
-ip netns exec victim sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=0 > /dev/null
+# ip netns exec amplifier sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=0 > /dev/null
+# ip netns exec victim sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=0 > /dev/null
 
 ip netns exec victim sysctl -w net.ipv4.tcp_syncookies=0 > /dev/null 2>&1
 

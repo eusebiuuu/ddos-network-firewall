@@ -109,6 +109,7 @@ run_attack_scenario() {
     # Start capturing metrics right as the client tries to connect
     mpstat -P ALL 1 $DURATION > benchmark/mpstat_$scenario_name.txt &
     MPSTAT_PID=$!
+    
     RX_START=$(ip netns exec victim cat /sys/class/net/veth-victim/statistics/rx_packets)
 
     if [[ "$scenario_name" == XDP_* ]]; then
@@ -137,7 +138,7 @@ run_attack_scenario() {
     if [ -z "$SOFT_COL" ]; then SOFT_COL=8; fi
     
     avg_softirq=$(grep "Average" benchmark/mpstat_$scenario_name.txt | awk -v col="$SOFT_COL" '$2 == "1" {print $col}')
-    goodput=$(/home/eusebiuu/.local/bin/uv run benchmarks_parser.py benchmark/iperf_$scenario_name.json)
+    goodput=$(/home/eusebiuu/.local/bin/uv run scripts/benchmarks_parser.py benchmark/iperf_$scenario_name.json)
 
     echo "$scenario_name,$avg_softirq,$goodput,$RX_TOTAL" >> $RESULTS_FILE
     
@@ -151,61 +152,56 @@ echo "Starting Benchmark Suite..."
 mkdir -p benchmark
 cleanup
 
-# --- GROUP 1: SYN FLOOD ---
-run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
+# # --- GROUP 1: SYN FLOOD ---
+# run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
 
-echo "Applying iptables SYN drop rule..."
-ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
-run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
+# echo "Applying iptables SYN drop rule..."
+# ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
+# run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
 
-echo "Attaching XDP Firewall..."
-ip netns exec victim ./xdp_firewall veth-victim &
-XDP_PID=$!
-sleep 2
-run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
-kill -9 $XDP_PID 2>/dev/null
+# echo "Attaching XDP Firewall..."
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_PID=$!
+# sleep 2
+# run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
+# kill -9 $XDP_PID 2>/dev/null
 
-# --- GROUP 2: PING OF DEATH ---
-run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
+# # --- GROUP 2: PING OF DEATH ---
+# run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
 
-echo "Applying iptables PoD drop rule..."
-ip netns exec victim iptables -F 2>/dev/null
-ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
-run_attack_scenario "iptables_PoD" "$POD_ATTACK"
+# echo "Applying iptables PoD drop rule..."
+# ip netns exec victim iptables -F 2>/dev/null
+# ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
+# run_attack_scenario "iptables_PoD" "$POD_ATTACK"
 
-ip netns exec victim ./xdp_firewall veth-victim &
-XDP_PID=$!
-sleep 2
-run_attack_scenario "XDP_PoD" "$POD_ATTACK"
-kill -9 $XDP_PID 2>/dev/null
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_PID=$!
+# sleep 2
+# run_attack_scenario "XDP_PoD" "$POD_ATTACK"
+# kill -9 $XDP_PID 2>/dev/null
 
-# --- GROUP 3: SMURF ATTACK ---
-run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
+# # --- GROUP 3: SMURF ATTACK ---
+# run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
 
-echo "Applying iptables Smurf drop rule..."
-ip netns exec victim iptables -F 2>/dev/null
-ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
-run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
+# echo "Applying iptables Smurf drop rule..."
+# ip netns exec victim iptables -F 2>/dev/null
+# ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
+# run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
 
 echo "Attaching XDP Firewall to Victim AND Amplifier..."
-# Protect the Victim (Endpoint Defense for SYN/PoD)
+
 ip netns exec victim ./xdp_firewall veth-victim &
 XDP_VIC_PID=$!
-
-# Protect the Amplifier (Infrastructure Defense for Smurf)
-ip netns exec amplifier ./xdp_firewall veth-amplifier &
-XDP_AMP_PID=$!
 
 sudo ip -n switch link set dev br-att xdp off
 ip netns exec switch ./xdp_firewall br-att &
 XDP_BR_PID=$!
 
 sleep 2
+
 run_attack_scenario "XDP_Smurf" "$SMURF_ATTACK"
 
-# Clean up both firewalls
 kill -9 $XDP_VIC_PID 2>/dev/null
-kill -9 $XDP_AMP_PID 2>/dev/null
 kill -9 $XDP_BR_PID 2>/dev/null
 
 echo "=========================================="
