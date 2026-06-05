@@ -80,7 +80,7 @@ def main():
         hue='Mitigation', hue_order=mitigation_order, order=attack_order, 
         palette=custom_palette
     )
-    plt.title('Raw Packets Ingested by Network Stack', fontsize=14, fontweight='bold')
+    plt.title('Raw Flooding Traffic Ingested by Network Stack', fontsize=14, fontweight='bold')
     plt.ylabel('Packet Count')
     plt.xlabel('Attack Vector')
     

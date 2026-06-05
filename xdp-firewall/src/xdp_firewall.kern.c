@@ -48,12 +48,12 @@ struct {
 } blocklist SEC(".maps");
 
 // Rate State Map
-struct {
-    __uint(type, BPF_MAP_TYPE_LRU_HASH);
-    __uint(max_entries, 100000);
-    __type(key, struct rate_key);
-    __type(value, struct rate_val);
-} rate_state SEC(".maps");
+// struct {
+//     __uint(type, BPF_MAP_TYPE_LRU_HASH);
+//     __uint(max_entries, 100000);
+//     __type(key, struct rate_key);
+//     __type(value, struct rate_val);
+// } rate_state SEC(".maps");
 
 // Verified IPs Map for SYN Whitelisting
 struct {
