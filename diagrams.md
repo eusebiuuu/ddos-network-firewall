@@ -6,40 +6,85 @@ graph TD
     subgraph switch["Switch NS"]
         br0[br0 Linux Bridge]
         br-att[br-att\nXDP_PASS]
-        br-amp[br-amp\nXDP_PASS]
         br-cli[br-cli\nXDP_PASS]
         br-vic[br-vic\nXDP_PASS]
-        br0 --- br-att & br-amp & br-cli & br-vic
+        br0 --- br-att & br-cli & br-vic
     end
 
     subgraph attacker["Attacker NS — 10.0.0.1"]
-        hping[hping3 SYN/ICMP\n--rand-source --flood]
+        hping[hping3 SYN/ICMP/Smurf\n--rand-source --flood]
         veth-att[veth-att\nXDP_PASS]
         hping --> veth-att
     end
 
-    subgraph amplifier["Amplifier NS — 10.0.0.3"]
-        smurf[ICMP broadcast replies]
-        veth-amp[veth-amp\nXDP_PASS]
-        smurf --> veth-amp
-    end
-
-    subgraph client["Client NS — 10.0.0.4"]
-        iperf-c[iperf3 -c 10.0.0.2]
+    subgraph client["Client NS — 10.0.0.3"]
+        iperf-c[iperf3 -c 10.0.0.2\nlegit traffic]
         veth-cli[veth-cli]
         iperf-c --> veth-cli
     end
 
     subgraph victim["Victim NS — 10.0.0.2"]
         iperf-s[iperf3 -s :5201]
-        veth-vic[veth-vic\nXDP FIREWALL]
+        veth-vic[veth-vic\nprotection loaded here]
         veth-vic --> iperf-s
     end
 
     veth-att <--> br-att
-    veth-amp <--> br-amp
     veth-cli <--> br-cli
     veth-vic <--> br-vic
+```
+
+## Protection Layers — Linux Packet Path
+
+```mermaid
+flowchart LR
+    NIC[NIC\nDriver] --> XDP
+
+    XDP["XDP hook\neBPF at driver level\nbefore sk_buff alloc\n─────────────\nXDP Firewall:\nSYN cookies\nrate limiting\nblocklist"]
+
+    XDP --> TC
+
+    TC["TC Ingress\nclsact qdisc\nafter sk_buff alloc\n─────────────\ntc flower:\nwhitelist 10.0.0.3\ndrop TCP SYN\ndrop ICMP"]
+
+    TC --> NFT
+
+    NFT["netdev ingress hook\nnftables\n─────────────\nnft table netdev:\nwhitelist 10.0.0.3\ndrop TCP SYN\ndrop ICMP"]
+
+    NFT --> STACK[Kernel\nNetwork Stack\nBaseline:\nno extra rules]
+
+    STACK --> APP["iperf3 :5201\nvictim app"]
+
+    style XDP fill:#2d6a2d,color:#fff
+    style TC fill:#2d4a6a,color:#fff
+    style NFT fill:#6a2d2d,color:#fff
+    style STACK fill:#555,color:#fff
+```
+
+## Benchmark Attack Scenarios
+
+```mermaid
+graph TD
+    subgraph attacks["Attacks — hping3 from 10.0.0.1"]
+        A1["SYN Flood\n-S -p 5201 --flood --rand-source"]
+        A2["Ping of Death\n--icmp --frag -d 56000 --rand-source"]
+        A3["Smurf Attack\n--icmp --spoof 10.0.0.2 10.0.0.255"]
+    end
+
+    subgraph defenses["Protection Scenarios (veth-victim)"]
+        D0[Baseline\nkernel defaults]
+        D1["nftables\nnetdev ingress hook\nflower rules"]
+        D2["tc flower\nclsact ingress qdisc"]
+        D3["XDP Firewall\neBPF + SYN cookies\n+ per-IP rate limiting"]
+    end
+
+    subgraph metrics["Measured Metrics"]
+        M1[CPU SoftIRQ %\nmpstat]
+        M2[Goodput Mbps\niperf3 from 10.0.0.3]
+        M3[Raw RX packets\nip -s link]
+    end
+
+    attacks -->|flood victim 10.0.0.2| defenses
+    defenses -->|measured by| metrics
 ```
 
 ## Packet Processing Pipeline
