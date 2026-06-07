@@ -23,10 +23,9 @@ def main():
     # 2. Parse the 'Scenario' column
     data[['Mitigation', 'Attack']] = data['Scenario'].str.split('_', n=1, expand=True)
 
-    # Enforce logical ordering and colors
-    mitigation_order = ['Baseline', 'iptables', 'XDP']
+    mitigation_order = ['Baseline', 'nftables', 'TC', 'XDP']
     attack_order = ['SYN', 'Smurf', 'PoD']
-    custom_palette = ['#e74c3c', '#f1c40f', '#2ecc71'] # Red, Yellow, Green
+    custom_palette = ['#e74c3c', '#f1c40f', '#3498db', '#2ecc71']
 
     sns.set_theme(style="whitegrid")
 

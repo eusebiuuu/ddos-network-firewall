@@ -27,6 +27,48 @@ cleanup() {
     sleep 3
 }
 
+setup_nftables() {
+    echo "Setting up nftables (Netdev Ingress Hook)..."
+
+    sudo ip netns exec victim nft flush ruleset
+    sudo ip netns exec victim nft add table netdev ddos_defense
+    sudo ip netns exec victim nft add chain netdev ddos_defense ingress_chain \{ type filter hook ingress device veth-victim priority 0 \; \}
+
+    sudo ip netns exec victim nft add rule netdev ddos_defense ingress_chain ip saddr 10.0.0.3 counter accept
+
+    sudo ip netns exec victim nft add rule netdev ddos_defense ingress_chain tcp flags syn counter drop
+    
+    sudo ip netns exec victim nft add rule netdev ddos_defense ingress_chain ip protocol icmp counter drop
+
+    echo "nftables rules loaded successfully."
+}
+
+setup_tc() {
+    echo "Setting up Traffic Control (tc-flower) Ingress Hook..."
+
+    # 1. Clean slate: Delete any existing clsact qdisc on the victim interface
+    sudo ip netns exec victim tc qdisc del dev veth-victim clsact 2>/dev/null || true
+
+    # 2. Attach the clsact qdisc to the interface (Enables Ingress/Egress hooks)
+    sudo ip netns exec victim tc qdisc add dev veth-victim clsact
+
+    # 3. Apply the rules based on the attack type
+    echo "Adding tc-flower rules: Whitelist Client, Drop SYN Flood"
+    
+    sudo ip netns exec victim tc filter add dev veth-victim ingress protocol ip \
+        prio 1 flower src_ip 10.0.0.3 action pass
+
+    sudo ip netns exec victim tc filter add dev veth-victim ingress protocol ip \
+        prio 2 flower ip_proto tcp tcp_flags 0x02/0x02 action drop
+            
+    echo "Adding tc-flower rules: Drop ICMP (Smurf/PoD)"
+        
+    sudo ip netns exec victim tc filter add dev veth-victim ingress protocol ip \
+        prio 1 flower ip_proto icmp action drop
+
+    echo "Traffic Control rules loaded successfully."
+}
+
 run_attack_scenario() {
     local scenario_name=$1
     local attack_cmd=$2
@@ -137,6 +179,10 @@ run_attack_scenario() {
     wait $MPSTAT_PID 2>/dev/null
     ip netns exec attacker bash -c 'echo "stop" > /proc/net/pktgen/pgctrl' 2>/dev/null || true
 
+    sudo ip netns exec victim nft flush ruleset
+
+    sudo ip netns exec victim tc qdisc del dev veth-victim clsact 2>/dev/null || true
+
     SOFT_COL=$(grep -i "CPU" benchmark/mpstat_$scenario_name.txt | head -n 1 | awk '{for(i=1;i<=NF;i++) if($i=="%soft") print i}')
     if [ -z "$SOFT_COL" ]; then SOFT_COL=8; fi
     
@@ -156,57 +202,67 @@ echo "Starting Benchmark Suite..."
 mkdir -p benchmark
 cleanup
 
-# --- GROUP 1: SYN FLOOD ---
-run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
+# # --- GROUP 1: SYN FLOOD ---
+# run_attack_scenario "Baseline_SYN" "$SYN_FLOOD"
 
-echo "Applying iptables SYN drop rule..."
-ip netns exec victim iptables -A INPUT -p tcp --dport 80 -j DROP
-run_attack_scenario "iptables_SYN" "$SYN_FLOOD"
+# echo "Applying nftables SYN drop rule..."
+# setup_nftables
+# run_attack_scenario "nftables_SYN" "$SYN_FLOOD"
 
-echo "Attaching XDP Firewall..."
-ip netns exec victim ./xdp_firewall veth-victim &
-XDP_PID=$!
-sleep 2
-run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
-kill -9 $XDP_PID 2>/dev/null
+echo "Setting Traffic Control defense for SYN Flood..."
+setup_tc
+run_attack_scenario "TC_SYN" "$SYN_FLOOD"
 
-# --- GROUP 2: PING OF DEATH ---
-run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
+# echo "Attaching XDP Firewall..."
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_PID=$!
+# sleep 2
+# run_attack_scenario "XDP_SYN" "$SYN_FLOOD"
+# kill -9 $XDP_PID 2>/dev/null
 
-echo "Applying iptables PoD drop rule..."
-ip netns exec victim iptables -F 2>/dev/null
-ip netns exec victim iptables -A INPUT -p icmp -f -j DROP
-run_attack_scenario "iptables_PoD" "$POD_ATTACK"
+# # --- GROUP 2: PING OF DEATH ---
+# run_attack_scenario "Baseline_PoD" "$POD_ATTACK"
 
-ip netns exec victim ./xdp_firewall veth-victim &
-XDP_PID=$!
-sleep 2
-run_attack_scenario "XDP_PoD" "$POD_ATTACK"
-kill -9 $XDP_PID 2>/dev/null
+# echo "Applying nftables PoD drop rule..."
+# setup_nftables
+# run_attack_scenario "nftables_PoD" "$POD_ATTACK"
 
-# --- GROUP 3: SMURF ATTACK ---
-run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
+echo "Setting Traffic Control defense for PoD..."
+setup_tc
+run_attack_scenario "TC_PoD" "$POD_ATTACK"
 
-echo "Applying iptables Smurf drop rule..."
-ip netns exec victim iptables -F 2>/dev/null
-ip netns exec victim iptables -A INPUT -p icmp --icmp-type echo-request -d 10.0.0.255 -j DROP
-run_attack_scenario "iptables_Smurf" "$SMURF_ATTACK"
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_PID=$!
+# sleep 2
+# run_attack_scenario "XDP_PoD" "$POD_ATTACK"
+# kill -9 $XDP_PID 2>/dev/null
 
-echo "Attaching XDP Firewall to Victim AND SWITCH..."
+# # --- GROUP 3: SMURF ATTACK ---
+# run_attack_scenario "Baseline_Smurf" "$SMURF_ATTACK"
 
-ip netns exec victim ./xdp_firewall veth-victim &
-XDP_VIC_PID=$!
+# echo "Applying nftables Smurf drop rule..."
+# setup_nftables
+# run_attack_scenario "nftables_Smurf" "$SMURF_ATTACK"
 
-sudo ip -n switch link set dev br-att xdp off
-ip netns exec switch ./xdp_firewall br-att &
-XDP_BR_PID=$!
+echo "Setting Traffic Control defense for Smurf Attack..."
+setup_tc
+run_attack_scenario "TC_Smurf" "$SMURF_ATTACK"
 
-sleep 2
+# echo "Attaching XDP Firewall to Victim AND SWITCH..."
 
-run_attack_scenario "XDP_Smurf" "$SMURF_ATTACK"
+# ip netns exec victim ./xdp_firewall veth-victim &
+# XDP_VIC_PID=$!
 
-kill -9 $XDP_VIC_PID 2>/dev/null
-kill -9 $XDP_BR_PID 2>/dev/null
+# sudo ip -n switch link set dev br-att xdp off
+# ip netns exec switch ./xdp_firewall br-att &
+# XDP_BR_PID=$!
+
+# sleep 2
+
+# run_attack_scenario "XDP_Smurf" "$SMURF_ATTACK"
+
+# kill -9 $XDP_VIC_PID 2>/dev/null
+# kill -9 $XDP_BR_PID 2>/dev/null
 
 echo "=========================================="
 echo "Benchmarks complete! Results saved to results_*.csv files"
