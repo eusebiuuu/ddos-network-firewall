@@ -60,33 +60,6 @@ flowchart LR
     style STACK fill:#555,color:#fff
 ```
 
-## Benchmark Attack Scenarios
-
-```mermaid
-graph TD
-    subgraph attacks["Attacks — hping3 from 10.0.0.1"]
-        A1["SYN Flood\n-S -p 5201 --flood --rand-source"]
-        A2["Ping of Death\n--icmp --frag -d 56000 --rand-source"]
-        A3["Smurf Attack\n--icmp --spoof 10.0.0.2 10.0.0.255"]
-    end
-
-    subgraph defenses["Protection Scenarios (veth-victim)"]
-        D0[Baseline\nkernel defaults]
-        D1["nftables\nnetdev ingress hook\nflower rules"]
-        D2["tc flower\nclsact ingress qdisc"]
-        D3["XDP Firewall\neBPF + SYN cookies\n+ per-IP rate limiting"]
-    end
-
-    subgraph metrics["Measured Metrics"]
-        M1[CPU SoftIRQ %\nmpstat]
-        M2[Goodput Mbps\niperf3 from 10.0.0.3]
-        M3[Raw RX packets\nip -s link]
-    end
-
-    attacks -->|flood victim 10.0.0.2| defenses
-    defenses -->|measured by| metrics
-```
-
 ## Packet Processing Pipeline
 ```mermaid
 flowchart TD
@@ -143,69 +116,3 @@ flowchart TD
     PROTO -->|Other| P2([XDP_PASS\nstats.PASS++])
 ```
 
-## Kernel and Userspace Communication via BPF Maps
-```mermaid
-graph LR
-    subgraph kernel["Kernel Space — xdp_firewall.kern.c  SEC(xdp)"]
-        K1[Packet processing\nPASS / DROP / TX logic]
-        K2[SYN cookie engine\nJenkins hash]
-        K3[ICMP detector\nPoD + Smurf]
-    end
-
-    subgraph maps["BPF Maps"]
-        M1["stats\nPERCPU_ARRAY 3\nPASS · DROP · TX"]
-        M2["blocklist\nLRU_HASH 100K\nkey: src_ip → reason\npinned: /run/bpf/..."]
-        M3["verified_ips\nLRU_HASH 100K\nkey: src_ip → timestamp"]
-        M4["rate_state\nLRU_HASH 100K\nkey: {src_ip, proto}\nval: {count, window_start_ns}\nUDP: 10,000/s · ICMP: 100/s\nwindow: 1s"]
-    end
-
-    subgraph userspace["Userspace — xdp_firewall.user.c"]
-        U1[Load BPF skeleton\nattach to interface]
-        U2[Poll stats every 2s\nsum across CPUs\nprint PASS/DROP/TX]
-        U3["--unblock IP\nbpf_map_delete_elem"]
-    end
-
-    subgraph fs["Filesystem"]
-        F1["/run/bpf/xdp_firewall_blocklist"]
-    end
-
-    K1 -->|write| M1
-    K1 -->|read/write| M2
-    K1 -->|read/write| M3
-    M1 -->|read| U2
-    M2 -->|read| U2
-    U3 -->|delete| M2
-    M2 <-->|pin/open| F1
-    U1 -->|bpf_prog_load\nXDP attach| kernel
-```
-
-## Build Pipeline
-```mermaid
-flowchart LR
-    subgraph firewall["Firewall"]
-        KC[xdp_firewall.kern.c]
-        KO[xdp_firewall.kern.o]
-        SK[xdp_firewall.skel.h]
-        UC[xdp_firewall.user.c]
-        BIN([xdp_firewall\nbinary])
-
-        KC -->|clang -target bpf -O2| KO
-        KO -->|bpftool gen skeleton| SK
-        SK --> BIN
-        UC --> BIN
-    end
-
-    subgraph pass["Pass dummy"]
-        PC[xdp_pass.kern.c]
-        PO[xdp_pass.kern.o]
-        PS[xdp_pass.skel.h]
-        PBIN([xdp_pass\nbinary])
-
-        PC -->|clang -target bpf -O2| PO
-        PO -->|bpftool gen skeleton| PS
-        PS --> PBIN
-    end
-
-    LIB[libbpf\nlib/libbpf/src] --> BIN & PBIN
-    BIN -->|clang link| BIN
-```
