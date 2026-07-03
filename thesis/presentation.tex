@@ -1,0 +1,267 @@
+\documentclass[11pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetheme{default}
+\graphicspath{{./images/}}
+
+\usepackage[
+maxbibnames=50,
+sorting=nty
+]{biblatex}
+\addbibresource{references.bib}
+
+\begin{document}
+	\author{R\^{i}mboi Eusebiu}
+	\title{AN XDP-BASED NETWORK
+FIREWALL APPLICATION FOR
+COMMON DENIAL OF SERVICE
+ATTACKS}
+	%\subtitle{}
+	%\logo{}
+	%\institute{}
+	%\date{}
+	%\subject{}
+	%\setbeamercovered{transparent}
+	%\setbeamertemplate{navigation symbols}{}
+	\begin{frame}[plain]
+		\maketitle
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{Linux Network Stack (1)}
+		\begin{itemize}
+			\item Basic flows: TX and RX
+			\item Memory that gets allocated for each packet stays in \texttt{sk\_buff} object
+		\end{itemize}
+		\begin{figure}[htbp]
+			\centering
+			\includegraphics[width=0.8\textwidth]{network_stack_flow.png}
+			\caption{Network Stack Ingress Flow; Source: The Path of a Packet Through the Linux Kernel (Alexander Stephan, 2024)}
+			\label{fig:network-stack-flow}
+		\end{figure}
+	\end{frame}
+	\begin{frame}
+		\frametitle{Denial of Service Attacks}
+		\begin{itemize}
+			\item A set of procedures performed by a bad actor to reduce the availability of a service
+			\item Volumetric Attacks: UDP Flood, ICMP Flood
+			\item Amplification Attacks: Smurf Attack
+			\item Protocol Exploit Attacks: TCP-SYN Flood, Ping of Death
+			\item Application Attacks: Slowloris
+		\end{itemize}
+	\end{frame}
+	\begin{frame}
+		\frametitle{DDoS Mitigation Tools: NFTables}
+		\begin{itemize}
+			\item NFTables is a rule-based packet filter and firewall
+			\item Is composed of a kernel subsystem called \textbf{NFTables VM} and a userspace utility called \textbf{nft}
+			\item Q: Why both user space and kernel space? A: Easier development flow
+			\item Examples
+		\end{itemize}
+	\end{frame}
+	\begin{frame}
+		\frametitle{DDoS Mitigation Tools: Traffic Control}
+		\begin{itemize}
+			\item Traffic Control is a Linux subsystem used to managed transmitted and received network traffic.
+			\item It is mainly focused on scheduling and prioritization
+			\item Components: queuing disciplines, classifiers, classes, actions
+			\item Packets are classified, placed into queues, and processed
+			by scheduling algorithms that determine transmission order, rate, and priority.
+			\item Examples
+		\end{itemize}
+	\end{frame}
+	\begin{frame}
+		\frametitle{Extended Berkeley Packet Filter}
+		\begin{itemize}
+			\item How to add a module or utility in Linux kernel?
+			\item Kernel module that runs on its own virtual machine, file system and ISA
+			\item What guarantees the kernel won't crash? \textbf{The Verifier}
+			\item The capabilities of a program are influenced by the hook that will trigger it: maps, helper functions etc.
+			\item Stateless vs Stateful: Maps
+		\end{itemize}
+	\end{frame}
+	\begin{frame}
+		\frametitle{DDoS Mitigation Tools: eXpress Data Plane (XDP) (1)}
+		\begin{itemize}
+			\item A kernel hook attached on the NIC that allows extremely fast packet filtering and inspection.
+			\item Analyze traffic before it reaches the Linux network stack and any memory allocation occurs.
+			\item No user space interactions, better caching, less scheduler involvement.
+		\end{itemize}
+	\end{frame}
+	\begin{frame}
+		\frametitle{DDoS Mitigation Tools: eXpress Data Plane (XDP) (2)}
+		\begin{figure}[htbp]
+			\centering
+			\includegraphics[height=0.7\textwidth]{network_stack.png}
+			\caption{XDP in Linux Kernel Network Stack; Source: XDP (H\o{}iland-J\o{}rgensen, 2018)}
+			\label{fig:network-stack}
+		\end{figure}
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{Contribution}
+		\begin{itemize}
+			\item Implemented an XDP-based DDoS firewall targeting three classic attacks:
+			\begin{itemize}
+				\item TCP SYN Flooding
+				\item Ping of Death
+				\item Smurf Attack
+			\end{itemize}
+			\item Goal: experiment with XDP's capabilities and compare it against NFTables and Traffic Control
+			\item Built a realistic, isolated simulation environment to benchmark all three tools fairly
+		\end{itemize}
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{System Architecture}
+		\begin{itemize}
+			\item Four components (as Linux network namespaces): \textbf{Victim}, \textbf{Attacker}, \textbf{Client}, \textbf{Switch}
+			\item Namespaces connected via \textbf{virtual ethernet pairs} and \textbf{bridges}
+			\item XDP program attached to every relevant \texttt{veth} interface
+			\item A passthrough program (\texttt{xdp\_pass.kern.c}) is required on nodes that only need to receive XDP-crafted packets
+			\item \textbf{2-core setup}: Attacker and Victim isolated on separate CPU cores for clean measurements
+		\end{itemize}
+		\begin{figure}[htbp]
+			\centering
+			\includegraphics[width=0.9\textwidth]{architecture.png}
+			\caption{System Architecture Overview}
+			\label{fig:architecture}
+		\end{figure}
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{Implementation Toolchain}
+		\begin{itemize}
+			\item Core firewall logic written in C, compiled to eBPF bytecode
+			\item \texttt{xdp\_firewall.kern.c}: the actual XDP program loaded into the kernel
+			\item \texttt{xdp\_firewall.user.c}: userspace loader that attaches the program and reads metrics
+			\item \texttt{xdp\_firewall.skel.h}: auto-generated skeleton, acts as the API between the two
+			\item \texttt{vmlinux.h} + \textbf{CO-RE} (Compile Once - Run Everywhere): lets the program adapt to the running kernel's BTF blueprint
+			\item Bash for environment setup, Python/\texttt{matplotlib} for plots, \texttt{make} to orchestrate everything
+		\end{itemize}
+	\end{frame}
+
+	\begin{frame}[fragile]
+		\frametitle{Mitigation: TCP SYN Flood}
+		\begin{itemize}
+			\item Attack: open many TCP connections and never complete them, exhausting server memory
+			\item Mitigation strategy - \textbf{SYN cookies}, computed entirely at the XDP level:
+			\begin{itemize}
+				\item Incoming SYN $\rightarrow$ compute cookie hash, reply directly, no memory allocated
+				\item Correct sequence number on reply $\rightarrow$ IP whitelisted in a BPF map
+				\item A TCP RST is sent back so the client retries and reaches the real stack
+			\end{itemize}
+		\end{itemize}
+		\begin{verbatim}
+hping3 -I veth-attacker -S -p 5201
+       --flood --rand-source $VICTIM_IP
+		\end{verbatim}
+	\end{frame}
+
+	\begin{frame}[fragile]
+		\frametitle{Mitigation: Ping of Death}
+		\begin{itemize}
+			\item Attack: fragmented ICMP packets that reassemble past the 65535-byte limit, crashing the kernel
+			\item Key observation: legitimate ICMP requests almost never need fragmentation (a ping is $\sim$56 bytes; MTU is 1500 bytes)
+			\item Mitigation: drop any fragmented ICMP packet, detected via
+			\begin{itemize}
+				\item the \textbf{More Fragments (MF)} flag
+				\item a non-zero \textbf{Fragment Offset}
+			\end{itemize}
+		\end{itemize}
+		\begin{verbatim}
+hping3 -I veth-attacker --icmp --frag
+       -d 56000 --flood --rand-source $VICTIM_IP
+		\end{verbatim}
+	\end{frame}
+
+	\begin{frame}[fragile]
+		\frametitle{Mitigation: Smurf Attack}
+		\begin{itemize}
+			\item Attack: spoofed ICMP ECHO broadcast requests amplified by every host on the network
+			\item Firewall attached at \textbf{both} the victim and the \textbf{switch}, to stop the amplification before it happens
+			\item Rule: if an ICMP ECHO request targets a broadcast address, blacklist the source and drop it
+			\item Safe because legitimate servers (outside DHCP) have no reason to receive broadcast traffic
+		\end{itemize}
+		\begin{verbatim}
+hping3 -I veth-attacker --icmp
+       --spoof $VICTIM_IP 10.0.0.255 --flood
+		\end{verbatim}
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{Evaluation Methodology}
+		\begin{itemize}
+			\item 4 defense scenarios compared per attack: \textbf{Baseline}, \textbf{NFTables}, \textbf{Traffic Control}, \textbf{XDP}
+			\item Metrics measured on the victim:
+			\begin{itemize}
+				\item \textbf{CPU usage} (\%softirq, via \texttt{mpstat})
+				\item \textbf{Goodput}: legitimate traffic that actually reaches the victim
+				\item \textbf{Flood traffic size}: size of the launched attack
+			\end{itemize}
+			\item Setup: full-scale \texttt{hping3} flood from the Attacker + 10MB of \texttt{iperf3} legitimate traffic from the Client, simultaneously
+		\end{itemize}
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{Results: CPU Usage}
+		\begin{itemize}
+			\item NFTables, TC and Baseline all struggle above 15--25\% \%softirq usage
+			\item XDP barely reaches 0.5\% CPU usage despite $\sim$250MB of attack traffic
+			\item Reason: XDP inspects packets before any \texttt{sk\_buff} allocation or network-stack traversal
+		\end{itemize}
+		\begin{figure}[htbp]
+			\centering
+			\includegraphics[width=0.65\textwidth]{benchmark_cpu_softirq.png}
+			\caption{CPU usage in each of the 4 scenarios}
+			\label{fig:cpu_softirq}
+		\end{figure}
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{Results: Goodput}
+		\begin{itemize}
+			\item SYN Flood: Baseline goodput collapses to 0; NFTables, TC and XDP all preserve it
+			\item Ping of Death \& Smurf: all four scenarios achieve near-perfect goodput, thanks to innate kernel defenses
+		\end{itemize}
+		\begin{figure}[htbp]
+			\centering
+			\includegraphics[width=0.65\textwidth]{benchmark_goodput.png}
+			\caption{Goodput received by the victim in each of the 4 scenarios}
+			\label{fig:goodput}
+		\end{figure}
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{Results: Flood Traffic Size}
+		\begin{itemize}
+			\item SYN Flood: XDP scenario shows about half the throughput of baseline - explained by SYN cookie replies occupying the channel
+			\item Smurf Attack: XDP value reflects only legitimate traffic + ARP lookups, since amplification is stopped at the switch
+			\item Ping of Death: all tools behave similarly, differences caused by namespace/stack placement
+		\end{itemize}
+		\begin{figure}[htbp]
+			\centering
+			\includegraphics[width=0.65\textwidth]{benchmark_raw_packets.png}
+			\caption{Flood Traffic Size in each of the 4 scenarios}
+			\label{fig:attack_size}
+		\end{figure}
+	\end{frame}
+
+	\begin{frame}
+		\frametitle{Future Work}
+		\begin{itemize}
+			\item Extend to Application Layer and Volumetric attacks (e.g. HTTP floods)
+			\item Move to a cloud-native architecture (Kubernetes/Docker) for more realistic, scalable testing
+			\item Compare against \textbf{DPDK} as an alternative high-performance packet processing approach
+		\end{itemize}
+	\end{frame}
+
+	\begin{frame}[plain]
+		\centering
+		\Huge Thank you for you attention!
+		\vfill
+		\Huge Any questions?
+	\end{frame}
+
+\end{document}

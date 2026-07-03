@@ -1,0 +1,582 @@
+\documentclass[12pt, a4paper]{article}
+
+\usepackage{graphicx} % Required for inserting images
+
+\usepackage{comment}
+
+% Utilizează biblatex pentru referințe bibliografice
+\usepackage[
+maxbibnames=50,
+sorting=nty
+]{biblatex}
+
+\addbibresource{references.bib}
+
+\usepackage[english,romanian]{babel}
+
+% Setează spațiere inter-linie la 1.5
+\usepackage{setspace}
+\onehalfspacing
+
+% Modificarea geometriei paginii
+\usepackage{geometry}
+
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{amsmath}
+\numberwithin{figure}{section}
+
+% Încarcă imaginile din directorul `images`
+\graphicspath{{./images/}}
+
+% Listări de cod
+\usepackage{listings}
+
+% Linkuri interactive în PDF
+\usepackage[
+colorlinks,
+linkcolor={black},
+menucolor={black},
+citecolor={black},
+]{hyperref}
+
+% Suport pentru rezumat în două limbi
+% Bazat pe https://tex.stackexchange.com/a/70818
+\newenvironment{abstractpage}
+{\cleardoublepage\vspace*{\fill}\thispagestyle{empty}}
+{\vfill\cleardoublepage}
+\renewenvironment{abstract}[1]
+{\bigskip\selectlanguage{#1}%
+	\begin{center}\bfseries\abstractname\end{center}}
+{\par\bigskip}
+
+% Suport pentru anexe
+\usepackage{appendix}
+
+\usepackage{hyperref}
+
+\usepackage{indentfirst}
+
+% Metadate
+\title{An XDP-based Network Firewall Application for Common Denial of Service Attacks}
+\author{R\^{i}mboi Eusebiu}
+\date{May 2026}
+
+\begin{document}
+	
+	\begin{titlepage}
+		
+		% Redu marginile
+		\newgeometry{left=2cm,right=2cm,bottom=1cm}
+		
+		\begin{figure}[!htb]
+			\centering
+			\begin{minipage}{0.2\textwidth}
+				\includegraphics[width=\linewidth]{logo-ub.png}
+			\end{minipage}
+			\begin{minipage}{0.5\textwidth}
+				\large
+				\vspace{0.2cm}
+				\begin{center}
+					\textbf{UNIVERSITATEA DIN BUCUREȘTI}
+				\end{center}
+				\vspace{0.3cm}
+				\begin{center}
+					\textbf{
+						FACULTATEA DE \\
+						MATEMATICĂ ȘI INFORMATICĂ
+					}
+				\end{center}
+			\end{minipage}
+			\begin{minipage}{0.2\textwidth}
+				\includegraphics[width=\linewidth]{logo-fmi.png}
+			\end{minipage}
+		\end{figure}
+		
+		\begin{center}
+			\textbf{SPECIALIZAREA INFORMATICĂ}
+		\end{center}
+		
+		\vspace{1cm}
+		
+		\begin{center}
+			\Large \textbf{Lucrare de licență}
+		\end{center}
+		
+		\makeatletter
+		\begin{center}
+			\huge \textbf{\MakeUppercase{\@title}}
+		\end{center}
+		\makeatother
+		
+		\vspace{3cm}
+		
+		\makeatletter
+		\begin{center}
+			\large \textbf{Absolvent \\ \@author}
+		\end{center}
+		\makeatother
+		
+		\vspace{0.25cm}
+		
+		\begin{center}
+			\large \textbf{Coordonator științific \\ Prof. Dr. Paul Irofti}
+		\end{center}
+		
+		\vspace{2cm}
+	
+	\end{titlepage}
+	
+	% Front matter
+	\cleardoublepage
+	
+	\restoregeometry
+	\newgeometry{
+		margin=2.5cm
+	}
+	
+	\addtocounter{page}{1}
+	
+	\selectlanguage{english}
+	\begin{abstract}{english}
+	DDoS attacks represent one of the major threats to the health and performance of the billion devices connected to the Internet. Year after year, networks get more and more sophisticated with the functionalities they support and the defense systems they implement. While proving very effective in defending networks, these firewalls provide a high load to existing architectures and become resources-intensive to run especially when dealing with high-volumetric attacks. One tool that comes to mitigate this issue and optimize how packet filtering can be achieved is called XDP. It is a network hook running on eBPF right after packet exits the NIC driver. Having its own driver and being executed right before the kernel network stack, it saves tremendous amounts of resources. We wrote a stateless XDP firewall capable of facing a 250MB per second DDoS attack while keeping a CPU usage of less than 1\% and maintain perfect goodput of 10MB. To present the volatility of XDP, we also tested the firewall on a various set of attacks executed within a realistic environment powered by kernel network namespaces. With that, analyzing the graphs we can conclude its efficient protection against \textbf{Smurf Attack}, \textbf{Ping of Death} and \textbf{TCP-SYN Flood}, compared with the traditional defense tools like \textbf{NFTables} and \textbf{Traffic Control}. It is true XDP outperformed them, but they are not mutually exclusive. They are the most effective when used together, to serve complementary purposes.
+	\end{abstract}
+	
+	\selectlanguage{romanian}
+	\begin{abstract}{romanian}
+	Atacurile DDoS reprezintă una dintre cele mai mari pericole când vine vorba de starea și performanța a miliarde de device-uri din lume conectate la Internet. Cu fiecare an, rețelele devin din ce în ce mai sofisticate prin funcționalitățile pe care le suportă și mecanismele de defensivă pe care le implementează. Chiar dacă sunt foarte eficiente in a apară rețelele, aceste sisteme de apărare, numite și \textbf{firewall-uri}, au un impact foarte mare asupra arhitecturilor existente și devin din ce în ce mai costisitoare din punctul de vedere al resurselor folosite, mai ales cand vine vorba de atacuri volumetrice. Un instrument care încearca să rezolve aceste probleme și să optimizeze cum se pot filtra pachetele se numește \textbf{XDP}. Acesta este un instrument folosit în cadrul rețelisticii, ce rulează pe tehnologia \textbf{eBPF}, activat fix după ce pachetele ies din driver-ul \textbf{NIC}. Cum acest instrument are driver-ul lui pe care rulează chiar înaintea stivei de rețea a kernel-ului de linux, salvează cantități mare de resurse. Pentru această lucrare, am scris un firewall bazat pe instrumentul XDP capabil sa facă față la un atac DDoS de 250MB pe secundă în timp ce consumă mai puțin de 1\% din puterea de calcul a CPU-ului și păstrează în întregime un trafic legitim de 10MB. Pentru a prezenta volatilitatea acestui instrument, vom testa firewall-ul pe o paletă largă de atacuri, simulate într-un mediu realist folosindu-ne de \textbf{kernel namespaces}. Astfel, analizând graficele, putem observa eficiența acestui in protejarea împotriva \textbf{Smurf Attack}, \textbf{Ping of Death} și \textbf{TCP-SYN Flood}, comparativ cu diverse instrumente tradiționale de apărare, precum \textbf{NFTables} și \textbf{Traffic Control}. Este adevărat că XDP le-a depășit prin performanță, dar este important de precizat ca aceste trei instrumente nu se exclud în utilizare. Ele își ating potențialul adevărat când sunt folosite împreună, pentru a îndeplini scopuri complementare.
+	\end{abstract}
+
+	\cleardoublepage
+	
+	\tableofcontents
+	
+	\cleardoublepage
+	
+	\section{Introduction}
+	
+	DDoS attacks remain one of the most prevalent dangers of the modern Internet. While the classic attacks are mostly implemented in modern firewalls, their complexity and detection mechanisms increase with the technology advancement, up to the point where even machine learning models are involved in tricking the firewalls they are experiencing legitimate traffic \cite{wang2025modernddosthreatscountermeasures}. A CloudFlare report \cite{yoachimik2024ddos} shows how attacks frequencies observed in Q4 of 2025 had a 121\% yearly increase in network-layer DDoS attacks, culminating with an attack of 31 TB per second that lasted 35 seconds and was successfully reflected by CloudFlare firewalls.
+	
+	While multiple detection mechanisms exist for the majority of these attacks, a natural question is raised: Are they efficient enough? Could they be optimized to use even less CPU power or allocate less memory? How? Some answers to these questions can be found by looking at eBPF and XDP technologies: they allow developers to write restricted programs directly in the kernel. Even though the program structure is limited in order to not break the kernel, they still provide programmers with great power and facilitate the development of efficient DDoS firewalls. That is mostly why performant firewall providers like Cloudflare have started to implement these tools right after they have been released \cite{fabre2018l4drop} \cite{bertin2017xdp}.
+	
+	In this thesis, we will show how this technology actually performs under loads of 250MB DDoS attacks while trying to keep a 10MB legitimate traffic untouched. We did this making use of network namespaces, a kernel level tool that let us simulate realistically entire networks and subnets only in the software, while also leveraging various command line utilities. Besides this, we also wanted to show the volatility of XDP, and for that we tested it against a palette of attacks such as \textbf{Smurf Attack}, \textbf{Ping of Death} and \textbf{TCP-SYN Flood}. Lastly, we compared it with some traditional tools used for DDoS mitigation as well, \textbf{NFTables} and \textbf{Traffic Control}, in order to have a better picture on how large is the impact between XDP and them, and why the adoption was so rapid.
+	
+	Having these in mind, in this thesis we want to see more exactly how these cross edge tools behave, how can they detect common DDoS attacks and understand what is their influence over the resources. For these matters, in Section \ref{sec:background} we will start by presenting the fundamental concepts and technologies that we will work with, in Section \ref{sec:related-work} we will detail the existing work in this specific field and then provide some examples of modern tools as well as implemented mitigation systems for a couple of modern attacks. In Section \ref{sec:contribution} we focus on our contribution to the system including, but not limited to, implementations and results. Lastly, we finish our thesis by presenting some final notes on how this all development process went, what has to be improved and some final notes in section \ref{sec:conclusion}.
+	
+	\section{Background}
+	\label{sec:background}
+	
+	As you may already know, computer networks facilitate the transfer of information between different types of end devices, commonly known as hosts. To describe the mechanism properly, suppose we want to sent a set of bits from one host to another. In simple terms, this information we want to pass is firstly divided into chunks (up to a fixed limit in size) of data so they can be sent across the network efficiently. Since in this form they are vulnerable to all kinds of attacks, they are wrapped up with more bits that intend to offer greater protection of the initial data in the face of attackers - people or automate systems that try to compromise the data. But these added bits have to respect a certain set of rules so that the receiver can later understand the whole chunk of data, unwrap it and be able to read what's inside. These sets of rules are called \textbf{protocols} and, depending on their purposes, they are applied into different stages of the data preparation. These stages, also called \textbf{layers}, correspond to certain types of protection and have overlapping functionalities that provide redundancy. This safe redundancy is based on the fact that none of these protocols are 100\% safe: they try their best to offer protection for the packets, but do not guarantee anything.
+	
+	\subsection{Computer Network Layers}
+	
+	As per \cite{kurose2025computer}, there are four layers of nesting where we can see protocols applied, and one more layers that is responsible for the converting this layered data chunk into electric pulses; there, all these five layers are applied again, but this time in reverse order, which results is the data we initially sent.
+	
+	This five-layer architecture is popularly known as \textbf{5-OSI (Open Systems Interconnection)} model, which plans to standardize how the data is sent across all the networks. Let's now do a quick dive into these layers and present the most popular protocols.
+	
+	\textbf{Application Layer} is the place where the network applications (apps interfaces that communicate with outside world) get built. Here we notice the largest amount of protocols available due to the constant evolution and needs of technologies built on top: HTTP (Hypertext Transfer Protocol - use to process most of the web traffic nowadays), FTP (File Transfer Protocol - use for file transfer), SMTP (Simple Mail Transfer Protocol - for mail procedures), DNS (Domain Name System - for discovering the actual address of the domains we search for) just to name a few. A relevant protocol we will encounter later is called \textbf{Dynamic Host Configuration Protocol (DHCP)}. When a host desires to connect to a new network, it has to receive an IP address in that subnet so it can later connect to the internet from that network. In order to do that, it has to request it from the DHCP server; but because it does not know where it resides it sends a special \textbf{broadcast} request that goes to all the network devices, while only the DHCP server will respond to and send back a new address.
+	
+	\textbf{Transport Layer} is responsible to the integrity of the data being sent as well as the performance of the network. Here the things are simple in terms of protocols: we can find only TCP (Transfer Control Protocol - used for reliable data transfer between the hosts) and UDP (User Datagram Protocol - does not guarantee any data transfer, but it does it very fast; good for streaming or video calling where the integrity of the data is not a must). Due to the fact that the customization is permitted at the application layer, this one can remain simple and afford different types of optimizations in its protocols.
+	
+	The packets have to travel between two hosts, commonly names source (the one who sends the packet) and destination (the one who receives it). This is the \textbf{Network Layer}, and it realizes the packets transmission with the help of IP (Internet Protocol). It does so by firstly setting up addresses for both source and destination (called IP addresses) and then applying various algorithms and tools, sending them from router to router, until they reach the destination. Besides this, the network layer is the home for \textbf{Internet Control Management Protocol (ICMP)}. Its main use case is for checking if certain components of the network are reachable and open for communication.
+	
+	\textbf{Link Layer} is the place that actually implements the transfer logic of the data between routers, switches, and finally hosts. An example of protocol that sits on this layer is \textbf{Address Resolution Protocol (ARP)}. Its main role is to transmit the \textbf{Media Access Control (MAC)} address between the participants, to store it locally and improve the speed for later communications.
+	
+	\textbf{Physical Layer} is the place where the bits are transformed into electric pulses and sent across the wires (or through wireless technologies) to reach the destination.
+	
+	\subsection{Denial of Service}
+	
+	After going through all the above layers, the data is split and transformed. This final state of the data, which travels from hand to hand across the network, is called a \textbf{packet}. When the protocols detect corrupted packets or if any of the queues across the network devices that store the coming packets become full (mostly due to high traffic), a phenomenon called \textbf{packet dropping} occurs; as the name suggests, when things get complicated (no more queue space, corrupted packets, internal errors), the only defense mechanism the network has is to simply drop them.
+	
+	Having in mind the presented architecture, one may notice something concerning: the network is designed with end-to-end paradigm in mind; that is, it provides a "best-effort, bare-minimum packets transmission service" \cite{kurose2025computer} that implies its security and its performance be determined by the underlying protocols in the sender and the receiver hosts, while the intermediary logic and processes remain simple. It is obvious that this model facilitates the development and maintenance of the existing networks, but it introduces a dangerous bug: since there is no intelligence in what packets travel the network and who creates them, multiple issues can appear, the most intuitive and the one that we will analyze in depth throughout this thesis being \textbf{Denial of Service}.
+	
+	A denial of service attack \cite{5473884} occurs when a bad actor performs a set of destructive actions that affect the availability of a certain service for some period of time. Now, in order to be hard to detect, most of the time this type of attack involves a large amount of coordinated processing power across multiple computers, across multiple areas. This flavor transforms it into a \textbf{Distributed Denial of Service (DDoS)} attack.
+	
+	The diversity and complexity of these attacks evolved with the technology and vulnerabilities introduced by it. Let us now do a quick dive into the evolution of DDoS attacks and how the security mechanisms transformed to address them. Although the taxonomy of these attacks is complex and takes into account multiple factors such as degree of automation, exploited vulnerability, or attacker rate dynamics just to name a few \cite{DOULIGERIS2004643}, we will focus only on exploited vulnerability criteria, as it is more suitable for the scope of this thesis. More exactly, we will describe the four categories of DDoS attacks surveyed in papers from 2016 to 2025, and present examples for each \cite{AGHCPRI25_ddos}.
+	
+	\textbf{Volumetric Attacks} imply sending large amounts of IP traffic to exploit the bandwidth of the connections between the sender and the receiver, usually in the shape of a client-server architecture, to congest it and prevent legitimate traffic \cite{10.1145/3274694.3274717}. The most well known attacks of this kind are the UDP flooding and ICMP flooding. In short, the former involves sending huge amounts of packets to some network specifying random ports (that probably don't exist) and let the system handle them: figure out that no port is waiting for them or the port does not exist and spend time and effort building ICMP packets to send back the response. Similarly, ICMP flooding involves sending packets over the ICMP protocol, more exactly "ping" requests that the system has to answer. With enough coordination, both attacks can provide deadly to the system, or at least slow it down significantly.
+	
+	\textbf{Amplification Attacks} behave similar to the flooding attacks, except for the fact that the person doing the attack is not the one that sends the flooding. In this scenario, the attacker sends a particular type of request to a third party network that does two actions at once \cite{ryba2016amplificationdrdosattackdefense}. Firstly, it triggers the broadcasting mechanism of the network by using a special subnet address suffix, which will activate all the components of the network and make them send responses; secondly, instead of keeping its address as the receiver, it instructs this third party network to send the responses to the victim's address. With these two mechanisms in place, the third party network will transform into a network of reflectors \cite{10.1145/505659.505664} that will transmit to the victim's network large amounts of good-intended traffic, thinking it requested that.
+	
+	While similar to a classic flooding attack where the bad actor gains control over some computers distributed worldwide and launch them from there, in this case the attack can be performed by a single computer by sending the broadcasting requests with the spoofed IP address to multiple harmless networks. This makes the attack much less filterable since the direct source is a legitimate one and blocking it is cumbersome. Besides this, not only the victim is hurt, but also the amplifier's network since it has to sustain the large amount of traffic leaving it.
+	
+	Such an example is the \textbf{Smurf Attack} in which the attacker sends some harmless broadcast ICMP ping requests to the third party network, which in turn transmits responses from all of its nodes to the victim's address.
+	
+	\textbf{Protocol Exploit Attacks} involve exploiting the protocols specific functionalities or bugs installed in the victim's computer in order to generate traffic or consume a large amount of service \cite{AGHCPRI25_ddos}. A very popular attack of this kind is the \textbf{TCP SYN flood}. In order to understand how this is done, we have to firstly see how exactly the TCP protocol works under the hood.
+	
+	Since the TCP protocol is a reliable data transfer protocol, i.e. it tries its best not to lose packets, communication over it requires an initial handshakes between a client and a server which is achieved in three steps. Firstly, the client transmits a simple request to the server having the \textbf{SYN} flag set in the header, i.e. the object that is appended once the data reaches the network layer. This flag is specifically designed only for this use case so whenever it is set, it means somebody wants to start a connection. Then, once the server reads the request, it sends back a \textbf{SYN-ACK} request, that is sets the \textbf{SYN} and \textbf{ACK} header fields, saying it accepts the connection and then, very important, waits for the client confirmation. Lastly, the client transmits the \textbf{ACK} request to the server telling it has received the request, and once the server gets this message too, the connection is successfully established.
+	
+	From the description above, notice a key vulnerability: \textbf{the server waits for the client's confirmation}. What happens if the client never responds? Well, the server allocated memory in vain. But what happens if there are many SYN requests from thousands of clients at the same time? At some point, the server cannot allocate enough memory, and thus cannot establish new connections. This is exactly how the \textbf{TCP SYN flooding} attack works: it overwhelms the server with so many "promised" connections (that will never be completed) that it cannot form the legitimate ones at all.
+	
+	Another method of crashing or reducing the availability of the victim's service leveraging protocols issues is to send malformed packets. According to \cite{DOULIGERIS2004643}, there are multiple types of such attacks, involving sending the request with the same source and destination addresses to the victim, so it gets confused and crashes or exploiting some implementation issues with respect to header boundary checks. Such an attack is \textbf{Ping of Death}.
+	
+	When it comes to ping request, they are usually 56 bytes in size since their structure is very simple: \texttt{ping example.com}. Also, the maximum limit the IP allows is 65535 bytes. The attack combines the simplicity of the ping requests with an artificial increase in size of the packets so that they exceed the IP threshold. However, the network does not allow sending more that 1500 bytes per packet, so this large ping request is divided into multiple fragments sent separately in the network that are assembled at the victim's side; then, once the request is obtained the victim will crash or behave unexpectedly since the request exceeds the IP boundaries and the victim's operating system starts writing over other memory locations \cite{Abdollahi2020PingOfDeath}.
+	
+	The main goal of \textbf{Application Attacks} is not the network availability, but the device availability. In other words, an attacker sends lots of well-crafted malicious requests over application layer protocols (mostly HTTP or DNS) that the victim server cannot handle properly. In this way, large hardware resources get exhausted, and eventually the server crashes or becomes unavailable.
+	
+	An example of a popular application attack is \textbf{Slowloris}. In short, the attacker intends to behave similarly to a user with a slow internet connection, sending packets very slowly and thus clogging the victim's server with initialized connections that just prevent resources from being allocated to legitimate traffic \cite{AGHCPRI25_ddos}.
+	
+	\subsection{Linux Kernel Network Stack}
+	
+	The Network Stack is the kernel subsytem responsible for handling network communications between the operating system and the Internet. Before diving into its architecture, we firstly have to understand the basic flows: \textbf{Egress} and \textbf{Ingress}. \textbf{Egress}, also abbreviated \textbf{TX}, is a term describing the data flow from the application socket up to the network driver. \textbf{Ingress}, also called \textbf{RX} describes the opposite: the flow from the network driver to the application socket. Most of the network components we will describe here have separate parts for these flows. Besides this, is important to mention that whenever a packet enters the network stack, either a TX packet or an RX packet, it is automatically saved in the kernel as a \texttt{sk\_buff} object which holds all its information and is accessed by each network stack layer \cite{stephan2024path}.
+	
+	As presented above, everything starts at the application layer. The corresponding component is the \textbf{socket layer} which put simply is the intermediary between the software application from the user space and the actual networking logic. In order to access it, the user space applications are required to execute some set of system calls so the data is loaded successfully. When this happens, the packet is saved as an \textbf{sk\_buff} object and the context information is filled in.
+	
+	Based on this, at the \textbf{transport layer}, the packet is directed to the TCP or UDP flows. Later, after all the headers have been appended, it goes to \textbf{IP Layer} where a few operations occur: some packets are filtered based on \textbf{Netfilter} framework, routing is handled based on the local \textbf{IP Routing Table} and the MAC address is computed on ARP.
+	
+	Going further, the packet reaches the \textbf{Ethernet Layer} where checksum mechanisms are executed to provide packet integrity and where \textbf{Traffic Control} is placed. This component manages \textbf{queuing disciplines (qdisc)}. It decides the order in which packets are sent, allowing the system to prioritize important traffic.
+	
+	In the end, the packet arrives at the network driver, also known as \textbf{Network Interface Card(NIC)}. This component makes use of a structure called \textbf{Ring Buffer}, which is very similar to a circular doubly-linked list, that stores the pointers to the actual packets, not the packets themselves, and access them through the \textbf{Direct Memory Access (DMA)}. This highly improves efficiency and, due to its circular nature, prevents crashes in high traffic periods.
+	
+	For a more comprehensive representation, check Figure \ref{fig:network-stack}.
+	
+	\subsection{Extended Berkeley Packet Filter (eBPF)}
+	
+	Initially proposed in 1992 \cite{10.5555/1267303.1267305} and designed for BSD Unix system to provide efficient packet filtering in the kernel space (called in that time simply BPF), it evolved throughout the years until some point where researchers figured out the technology behind that can do much more than this involving tracing or sophisticated security mechanisms; this way, its name changed to eBPF and was introduced to the Linux kernel from version 3.15.
+	
+	In simple terms, eBPF is a kernel module with its own instruction set architecture (ISA) that runs on its own virtual machine with its own file system. Its usefulness comes from the fact that anyone that wants to add some custom functionality inside the kernel does not have to wait anymore for the Linux upstream kernel administrator to look over it and manually merge it and release it in a future version (which is highly improbable and represents a slow process), but to simply write the desired code in C language, compile it with a special command, and, if everything is alright, attach it to eBPF virtual machine.
+	
+	How it works under the hood is as follows: the code is initially written in a restricted C language and compiled by a special clang compiler. What results from the compiler is an ELF (Executable and Linkable Format) file (\texttt{filename.o}) that is firstly verified against a large checklist so eBPF knows it won't break the kernel in any way. This process is realized by a component called \textbf{verifier} which looks for boundary checking conditions before accessing data, making sure there are only bounded loops, restricting program instructions count, figuring out if the program instructions form a Directed Acyclic Graph (DAG), trying every possible path of execution flow given the computed DAG to see if anything breaks and much more safety conditions. Then, if the program passes the verifier, it is loaded into the eBPF Virtual Machine (VM) through a \textbf{system call} executed by the eBPF loader \cite{10.1145/3371038}.
+	
+	However, to understand the full picture we have to go one step deeper. When the program is attached to the eBPF VM, it is not only loaded into the VM, but it is also specified what interface will trigger it, which in this scenario is also called a \textbf{network hook} or simply \textbf{hook}. As one can already see, the capabilities of the program are strictly linked to the hook is attached to.
+	
+	A stateless firewall is insufficient for defending against sophisticated, protocol-level DDoS attacks like SYN floods or slow-rate application-layer attacks like Slowloris. eBPF addresses this limitation through "maps", which are specialized data structures that allow programs to maintain state across different packet events and communicate with user-space controllers. These maps are key-value stores that support various data organizations, each optimized for specific performance characteristics.
+	
+	
+	\section{Related Work}
+	\label{sec:related-work}
+	
+	Given the increasing complexity of networking systems and protocols, the complexity of DDoS attacks increases as well. Starting with the types of attacks presented in Section 3, it is now a good idea to dive deeper into understanding how attacks evolved and how detection mechanisms adapted with them.
+	
+	Before that, it is better to have a clear picture of what tools exist in the industry and how they work, so let us dive into the existing landscape first.
+	
+	\subsection{State-of-the-Art DDoS Mitigation Tools}
+	
+	Due to the complexity of how network systems work, there are multiple places where we can introduce DDoS mitigation mechanisms. The simplest way, while a very inefficient one since implies a lot of system calls involved, is to place it inside \textbf{userspace}. Such tools are implemented by \textbf{Vector Packet Processor (VPP)} \cite{10.1145/3050220.3060609}, \textbf{Snabb}, \textbf{Data Plane Development Kit (DPDK)} \cite{scholz2014dpdk} or \textbf{Netmap}. Continuing on that, we have \textbf{hardware} tools like \textbf{Smart Network Interface Controllers (SmartNICs)} \cite{10.1145/3127479.3132252}. They represent physical components attached to the network that provide mitigation services without affecting the rest. Then there are \textbf{kernel} tools, which are implemented inside the networking software of the devices. Such defenses are \textbf{XDP}, \textbf{Traffic Control (TC)} \cite{salim2015linux} or \textbf{NFTables} \cite{9418298} - they will be the focus of this paper. Finally, one last major category of mitigation tools are \textbf{Routing-Based Tools} that allow traffic filtering based on certain complex rules across the system. Such tools are \textbf{Anycast} or \textbf{Remote Triggered Black Hole (RTBH)}. Let us now describe in detail a couple of them.
+	
+	\subsubsection{eXpress Data Path (XDP)}
+	
+	This network hook published in 2018 revolutionizes how packet processing is done inside the Linux kernel \cite{10.1145/3281411.3281443}. Traditionally, this procedure was very slow due to the fact that the operating system was executing many operations just for a single packet that was received: allocate memory for \texttt{sk\_buff} on every single packet, make the necessary system calls to process it, go through the network stack, possible cache misses, copying data and much more operations that eventually slow tremendously the speed of the processing.
+	
+	What is special for this network hook is that, firstly, it is installed before the Linux kernel stack which allows it to filter packets without the kernel even realizing it received any, thus using way less CPU power than the traditional options. Secondly, the fact that this runs inside the network driver right after the packet exits the NIC, on RX, makes it again a very efficient choice because in this way no user space interactions are made which means fewer context switches, less scheduler involvement and better caching at the driver's level. These optimizations helped this tool achieve extremely large amounts of processed packets, about 100 million packets per second across 6 CPU cores, a 5-fold increase compared to Linux innate capabilities \cite{10.1145/3281411.3281443}.
+	
+	For that to work smoothly, XDP returns an action for each packet which defines how it should be handled: XDP\_DROP which drops the packet, XDP\_PASS which means the packet goes to the network stack, XDP\_REDIRECT, which states the packet is redirected to another interface and XDP\_TX which means the packet is transmitted back.
+	
+	For more details about how it fits in the existing network stack, check \ref{fig:network-stack}.
+	
+	\subsubsection{NFTables}
+	
+	NFTables is a rule-based packet filter and firewall built mainly in the Linux kernel. It is composed of two major parts: an \textbf{NFTables VM} which represents a kernel subsystem that stores the rules and attaches them to hooks and a userspace utility called \textbf{nft}. The latter facilitates the updates of rulesets from the userspace \cite{9418298}.
+	
+	It is built on top of the \textbf{Netfilter} tool, which exposes certain packet processing points where rules, and thus nftables, can attach to. Some of them are at packet forwarding, packet interception, ingress (where \textbf{netdev} stays), or routing. On each such a hook, various rules can be added in the form of collections, also called \textbf{chains}. These chains are grouped at a higher level in structures called \textbf{tables} for easier rule management \cite{9418298}.
+	
+	These being said, relevant to DDoS mitigation, NFTables is mainly focused on: dropping malicious packets that do not respect the rules, reducing the load on the services through rate limiters or identify and block suspicious traffic patterns.
+	
+	\subsubsection{Traffic Control}
+	
+	\textbf{Traffic Control (tc)} is a Linux kernel subsystem used to manage how network traffic is transmitted and received. While nftables focuses primarily on filtering packets (allow, drop, reject), Traffic Control focuses on shaping, scheduling, prioritizing, and policing traffic \cite{salim2015linux}.
+	
+	Technically, Traffic Control is a kernel-level packet scheduling framework centered around \textbf{qdiscs} (scheduling objects that manage how packets are transmitted), \textbf{classifiers} (objects that classify the packets based on their content), \textbf{classes} (priority classes mainly), and \textbf{actions} (what to do with the packets depending on classification and priority classes they were assigned). Packets are classified, placed into queues, and processed by scheduling algorithms that determine transmission order, rate, and priority.
+	
+	Regarding DDoS mitigation, TC is mainly used for rate limiting, bandwidth enforcement, fair queueing of packets, and early packet drop, helping preserve CPU, memory, and network resources under attack conditions.
+	
+	\subsection{Emerging Attacks and Defense Systems}
+	
+	When analyzing a modern DDoS attack, there are more criteria to consider, varying from the \textbf{Botnet Recruitment} strategy (how the attack execution software was obtained), \textbf{Targeted Network Protocol} (HTTP, TCP, DNS etc.), \textbf{Targeted Systems} (Routing System, IoT, Serverless platforms etc.), \textbf{Timing Pattern} (continuous or periodic), \textbf{Volume Pattern} (volumetric or low-rate), up to the implemented \textbf{Adversarial Attacks}, i.e. how the attacker tricks the defense system in place that its traffic is legitimate \cite{wang2025modernddosthreatscountermeasures}.
+	
+	Now, in terms of \textbf{Detection Systems} things are similar. Depending on the techniques used, a detection mechanism can be \textbf{Behavior Based} which analyzes the network traffic against some known attacks patterns, \textbf{Statistics Based} which gather metrics and logs and decide upon them, \textbf{Learning Based} which make use of various machine learning algorithms to detected adapting attacks, \textbf{Adversarial Detection} which evolve closely with \textbf{Adversarial Attacks} to make sure the attacker is not able to mimic legitimate traffic and trick the system and finally \textbf{IoT BotNets} which are designed to protect IoT systems  \cite{wang2025modernddosthreatscountermeasures}.
+	
+	\subsubsection{Signature-Based Traffic Classification for DDoS Mitigation}
+	
+	When it comes to DDoS attacks, there are a couple of ways to detect them. One method is to use \textbf{flow-based} analysis which simply involves collecting the packets and use a machine learning model trained on various attacks to detect if there is any suspicious activity. Another way to detect them is \textbf{signature-based} analysis which involves inspecting the packets data and compare it to predefined pattern of malicious activity.
+	
+	This paper \cite{9511420} represents a DDoS mitigation system that is based on attack signature detection, filtering rules reduction and traffic classification based on machine learning models.
+	
+	Since the system performance depends very much on the signature extraction functionality, it needs to have a very fast component implemented here. For that matter, they implemented XDP here, in the Data Extractor part. From this, it reaches a \textbf{Signature Classification} component that feeds the machine learning model and checks if there is malicious traffic going through. If it is the case, it updates the \textbf{Signature Reduction} rules to filter them out. These rules are then added to the \textbf{Anomaly Mitigation} component that stays on the same level as the \textbf{Signature Extraction} level, which uses XDP for efficient dropping. Thus, we can see that the first layer of the system is composed of two important components, both of them using XDP for efficient traffic management and low resources usage.
+	
+	\subsubsection{Mitigation of DDoS Attacks in IoT Networks}
+	
+	Given the rise of IoT popularity and the integration of such devices in more and more of our households, the security of such systems becomes critical. This is because of two reasons: firstly, an attacker can compromise an entire house system just by performing a denial on some key components of it, and this can physically affect people. Secondly, the attacker can go even further: instead of blocking the system, use it to affect the service of other household system. This domino effect that will be created can provide critical damage for households safety around the world.
+	
+	To mitigate these risks, the solution the author proposes is to create a system at the edge of the IoT system that can analyze and filter the traffic using the power of XDP. More exactly, the system implements a simple architecture of a rate limiter for popular volumetric attacks (UDP flood, TCP SYN etc.) as well as an alerting system to make them accessible to user space. From this, a Python script can read the logs and write the malicious IP address directly in the system's firewall blacklist. Testing the system on Docker architecture and Raspberry Pi 4 hardware alike, in the end obtaining near perfect malicious packet filtering and negligible legitimate traffic interference \cite{tolay2025ebpfbasedrealtimeddosmitigation}.
+	
+	\section{Contribution}
+	\label{sec:contribution}
+	
+	This project implements a DDoS firewall based on XDP tool that provides protection against a couple of classic attacks like \textbf{TCP SYN flooding}, \textbf{Ping of Death} and \textbf{Smurf Attack}. This represents an experimentation of what capabilities this tool introduces, how it compares with others of its kind and how it is to work with it. After looking over the results and their causes, we can better understand why it was so adopted by the industry leaders.
+	
+	\subsection{Concepts and Tools}
+	
+	In order to create a simulation environment as realistic as possible, we need a way to isolate the network nodes so that they do not interfere with each other. A solution for this problem provided by Linux kernel is the \textbf{network namespace}. In short terms, a network namespace is an isolated copy of the entire Linux network stack: it gets its own completely blank routing table, its own ARP table, its own firewall (iptables), and its own isolated memory queues. As a side note, the terms \textit{network namespace}, \textit{namespace} and \textit{node} are used interchangeably from now on.
+	
+	Having this namespaces in place, we need a way to connect them. This is where \textbf{Virtual Ethernet Pairs} come along. A virtual ethernet pair is a virtual networking device that behaves like a software tube between two namespaces, exactly like a physical copper wire that connects two network devices.
+	
+	Given we have a couple of nodes in the architecture that have to communicate with each other, we need a switch. For this matter, we introduce \textbf{bridges} in our network. They represent software switches that learn MAC address of the connected namespaces and assure correct traffic forwarding.
+	
+	In order to generate the flood we used \texttt{hping3}. It is linux utility that is capable of sending TCP/IP packets and return replies. Compared to \texttt{ping} which only works over ICMP, \texttt{hping3} allows you to craft packets at Layer 3 and Layer 4, too. We chose it for its simplicity in usage, its volatility to perform attacks on multiple protocols, and its speed.
+	
+	For the legitimate traffic generation we used \texttt{iperf3}. This is a tool that measures the maximum achievable bandwidth, also called here \textbf{goodput}, on an IP network over TCP and we used it to generate the legitimate traffic. It is perfect (pun intended) for its job since it offers reliable data transfer even on clogged networks.
+	
+	\subsection{System Architecture}
+	
+	The system we created is the same for all attacks and when it is running each component is ready. The only difference is that, depending on the attack, some parts will be used and some will just run passively with negligible impact.
+	
+	The four main components, which under the hood represent namespaces, that form the system are: \textbf{Victim} which is the node being attacked, \textbf{Attacker} which is the node that attacks the victim, \textbf{Client} that represents the source of legitimate traffic and the \textbf{Switch} which is responsible to connecting all these nodes. Every component has a \textbf{virtual interface (veth interface)} which is the communication point between that node and the network. On this interface it can be attached any valid XDP program. In this way, any packet will be executed by this program before the it can reach the actual node.
+	
+	It is important to mention that we had to have XDP programs attached to every bridge and namespace we want to receive packets at. That is because when no XDP programs are present and a packet coming from an XDP program was transmitted, the receiver would not be able to understand the raw XDP headers from the packet and will drop it. To fix this, we mount a simple \texttt{xdp\_pass.kern.c} program (that simply accepts every packet it receives), to every node and bridge that we want to receive packets.
+	
+	For a clearer picture, check figure \ref{fig:architecture}.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=1.1\textwidth]{architecture.png}
+		\caption{System Architecture Overview}
+		\label{fig:architecture}
+	\end{figure}
+	
+	In order to gather the correct metrics in terms of CPU usage, we implemented a \textbf{2-cores architecture}, which implies that the attacker and the victim run on completely different cores. The client node runs on the same core as the attacker node since its impact is negligible and does not affect the flood performance.
+	
+	\subsection{Implementation}
+	
+	Since we are working mainly with eBPF technology, the core logic of the project was written in C language. The environment configurations were made using Bash scripts (with the help of the aforementioned utilities), and the graphics were rendered using \texttt{matplotlib} library from Python. Finally, when it comes to orchestrating these pipelines easily, we used \texttt{make} command line utility.
+	
+	When one tries to run an eBPF program, there are more steps involved. Firstly, you need the actual code that will be loaded into the kernel. This firewall logic is implemented in the \texttt{xdp\_firewall.kern.c} file. Then, to be able to load it in eBPF, read the metrics, and attach it to the XDP hook, we have another special program for this exact use case that lives in userspace: \texttt{xdp\_firewall.user.c}. In order for the two of them to communicate propely, another program, automatically generated from \texttt{xdp\_firewall.kern.c}, is used: \texttt{xdp\_firewall.skel.h} which functions similar to an API for the firewall program. Besides this, the XDP program has to know how to operate with the packets sent over TCP, UDP, ICMP etc. For this matter, it has to access various linux structs and functions built in kernel. The modern option to achieve this is simply by generating a single file, here called \texttt{vmlinux.h} with all the information an eBPF program needs based on the running Linux kernel version. By including this in a header in \texttt{the xdp\_firewall.kern.c} file, one uses the CO-RE (Compile Once - Run Everywhere) mechanism, a revolutionary feature of the eBPF tool. In this way, wherever you write the program, it adapts to the capabilities of the operating system, i.e. BPF Type Format (BTF) blueprint, computes the differences and compiles successfully on the new architecture.
+	
+	As mentioned earlier, \textbf{TCP-SYN flood} implies starting TCP connections that the server allocates memory for and then let them hanging in the air by not completing them. To mitigate this attack we use SYN cookies \cite{penkov2020issuing}. While having certain limitation that make it rigid and prevent scaling \cite{yoo2026cooperative}, this method is good enough for our goals. In short, the approach we implemented is two-folded: firstly, when a TCP SYN connection is detected in the victim's namespace where the XDP program is attached, we process it at the XDP level without allocating any memory, compute the cookie hash of the request and transmit the answer back to the sender. If the next response from the sender has the correct sequence number, the IP address gets whitelisted by saving it in a special BPF\_MAP. Then, a TCP\_RST is sent back to the client to force the client to retry in order to be recognized correctly by the network stack, since the next request will be whitelisted and will reach the stack. For more details regarding the implementation, see \ref{alg:xdp_syncookie}. The attack command used is the one below.
+	
+	\begin{verbatim}
+		hping3 -I veth-attacker -S -p 5201 --flood --rand-source $VICTIM_IP
+	\end{verbatim}
+	
+	\textbf{Ping of Death} involves sending multiple fragments over ICMP protocol that later, when the receiver tries to unify them into a single packet, the whole size exceeds the maximum allowed limit of 65535 bytes and causes the kernel to behave unpredictably.
+	
+	To fix it, we keep in mind the following observation: there is no reason why someone would send a request over ICMP in multiple fragments, except for some testing purposes that exceed the scope of this thesis and are run only by administrators. Moreover, a ping request usually has about 56 bytes and a packet \textbf{maximum transmission unit (MTU)} is 1500 bytes, so even for large ping request, fragmentation is not needed. Thus, we achieve protection from this attack by simply dropping all the packets over ICMP protocol that are fragmented. We implement this by checking for \textbf{More Fragments (MF)} flag that represents the first packet of a fragmentation as well as \textbf{Fragment Offset} which tells the server where to place this fragmented packet among the others; the latter treats the case of fragmented packets arriving sooner than the first one generated. The pseudocode implementation is available at \ref{alg:xdp_pod_mitigation}. The bash attack command to fulfill this is shown below. As a side note, for the attack to not be blocked instantly be the switch protection mechanisms for exceeding the 65535 bytes limit, we used the \textbf{safe-maximum} 56000 bytes to make sure the attack succeeds and behaves similar to how PoD did in the past.
+	
+	\begin{verbatim}
+		hping3 -I veth-attacker --icmp --frag -d 56000 --flood --rand-source $VICTIM_IP
+	\end{verbatim}
+	
+	To defend a system against an amplification attack like \textbf{Smurf Attack}, we have to attach our firewall to victim and the switch namespaces, in order to stop the attack in time.
+	
+	The mitigation process involves detecting broadcast requests sent over ICMP protocol and dropping them before they reach the network stack that executes them. While we focused solely on ICMP protocol, we can easily generalize the method and drop all the broadcasting traffic that reaches the amplifier. This approach will not affect the legitimate traffic because of two reasons: firstly, we assumed the firewall will not be attached to some DHCP server, where broadcasting is the fundamental operation. Secondly, except from the DHCP servers, there is no other usecase where a normal server would receive legitimate broadcast requests \cite{rfc2644}.
+	
+	The actual implementation simply looks over the destination field if it defines a broadcast address, when dealing with an ICMP request, more exactly a \textbf{ICMP ECHO} request. If the condition is true, the address is blacklisted, otherwise it passes. For more implementation details check \ref{alg:xdp_smurf_mitigation}.
+	
+	Since most of the modern operating systems have already implemented the rule above into their internal defense mechanisms, the \textbf{Baseline}, \textbf{NFTables} and \textbf{Traffic Control} scenarios benefit from this optimization. Still, our XDP program manages to overcome them even with this advantage, as we will see in the results section. The attack was successfully executed with the instruction below.
+	
+	\begin{verbatim}
+		hping3 -I veth-attacker --icmp --spoof $VICTIM_IP 10.0.0.255 --flood
+	\end{verbatim}
+	
+	\subsection{Results}
+	
+	For results gathering, we simulated three different scenarios, one for each type of attack, and each scenario consists of 4 defense types used for better comparisons.
+	
+	For more details regarding the implementation check \cite{xdp_project}.
+	
+	The first type is the \textbf{Baseline} and involves only the Linux innate protection.
+	
+	Then there is \textbf{NFTables}, which make use of a recent layer 2 optimization called \textbf{netdev} - a simple hook that stays on the \textbf{ingress} path right before the packet reaches the IP Layer of the kernel network stack.
+	
+	Going further, we have \textbf{Traffic Control (TC)}. Even though it was initially designed for Quality of Service (QoS) tasks like shaping traffic, rate-limiting, and prioritizing packets, with the introduction of \texttt{clsact}, a action classifier, \textbf{tc} became an incredibly fast ingress firewall. It also has the advantage to sit at the absolute lowest point in the Linux kernel after the \texttt{sk\_buff} is created, completely bypassing the heavy IP routing and connection-tracking procedures.
+	
+	Lastly we have our XDP program presented in detail previously.
+	
+	The metrics we planned to analyze for each scenario are \textbf{CPU Usage} of victim during the attack, \textbf{Goodput} i.e. how much legitimate traffic reaches the victim and \textbf{Flooding Traffic Size} - the size of the launched attack. The goal we tried to achieve was to measure the CPU load and the goodput on the victim while we throw a full scale \texttt{hping3} attack from the \textbf{attacker node} and transmit 10MB of \texttt{iperf3} legitimate traffic from the \textbf{client node}.
+	
+	One more note before going into metrics. In order to preserve the legitimate traffic when it comes to \textbf{nftables} and \textbf{tc}, we had to whitelist the client ip address; we came to this method since the rate limiter failed. While this may be perceived as unrealistic, it simulates very close to how rule-based systems work, especially given that we do not have an automatic whitelisting mechanism in place that can resist such violent attacks.
+	
+	You can see the final results regarding CPU load here \ref{fig:cpu_softirq}. For measuring, we used \texttt{mpstats} utility that prints at a fixed interval microscopic metrics of the CPU usage, from all the cores and all program running classifications. What we are interested in within these metrics are the \textbf{Software Interrupts}, encoded by \textbf{\%softirq} since when a network packet arrives, the kernel schedules a software interrupt to process it through the network stack.
+	
+	Looking at the graph, a point stands out: the \textbf{CPU Usage} for our XDP program. While netdev, tc and baseline struggle to go below 20\% our XDP program barely touches more than 0.5\% cpu usage. Looking at the size of attack, that will be presented later (about 250MB), the fact that CPU usage goes this low represents a big success.
+	
+	Now some constraints about the metrics. For SYN, it is physically not possible to go more than ~60\% since the CPU 0 that produces the attack has to also send it through the virtual ethernet pair to CPU 1 where the victim leaves. This process takes about 30\%, with the other 10\% being used by some userspace programs.
+	
+	Regarding the Smurf Attack, the CPU usage is way lower that SYN flood, since the kernel has lots of defense mechanisms integrated that prevent broadcasting attacks. One example would be the \texttt{net.ipv4.icmp\_echo\_ignore\_broadcasts} flag. Still, because they are implemented on top of the network stack, the kernel has to allocate memory for the packets (that \texttt{sk\_buff} object), pass through network layers and much more that require some CPU power. That's why we have 15\%, instead of 1\% like in our XDP scenario. A similar phenomena happens also with the \textbf{Ping of Death} attack, except that here the kernel stack takes more time to detect the attack from the fragmented packets, that is why we get ~25\%.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.8\textwidth]{benchmark_cpu_softirq.png}
+		\caption{CPU usage in each of the 4 scenarios}
+		\label{fig:cpu_softirq}
+	\end{figure}
+	
+	The goal of the firewall is to handle the attack in such a way it can still process legitimate traffic - this is what we call \textbf{Goodput}. The results can be consulted here \ref{fig:goodput}.
+	
+	Here, we can observe that the SYN flood was extremely damaging for baseline whose goodput is 0, but the NFTables, TC and XDP handled it successfully. The explanation is related to the fact that all three are DDoS mitigation tools and are built in such a way that they can detect and preserve legitimate traffic when facing such flooding attacks.
+	
+	We can also see that on PoD and Smurf Attack all tools achieved perfect goodput as well. This is because of the innate kernel defenses in place that are capable at preserving the goodput in case of baseline, while NFTables and TC have similar protections to what we implemented in our XDP firewall, but written in a different fashion.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.8\textwidth]{benchmark_goodput.png}
+		\caption{Goodput received by the victim in each of the 4 scenarios}
+		\label{fig:goodput}
+	\end{figure}
+	
+	To understand better how the attacks took place, we have to analyze the \textbf{Raw Flooding Size} we can see at figure \ref{fig:attack_size}.
+	
+	Looking at the \textbf{SYN Flood}, we can observe just half of the size for our XDP SYN scenario compared to the baseline SYN. This may seem like an issue, but it actually makes sense. That is because the firewall has to send SYN cookies back to the attacker, and this keeps busy the virtual ethernet channel. Since the SYN cookies are sent for roughly each attack packet, the final result should be around half of the maximum throughput. When it comes to NFTables and TC which are written inside the network stack, we can see an output close to the baseline.
+	
+	For Smurf Attack, we had to add the XDP firewall also in the switch in order to prevent it from being an amplifier and reach to the victim. Thus, the value we see there corresponding to our XDP scenario is the actual size of legitimate traffic plus the ARP requests made by \texttt{hping3} to find out the victim MAC address. The others are very close to baseline scenario from the same reasons as in SYN Flood.
+	
+	Lastly, for PoD we see very similar results. That is so mostly because the underlying defenses are very similar. The little differences are caused by kernel namespaces limitations and where each tools is run in the network stack.
+	
+	\begin{figure}[htbp]
+		\centering
+		\includegraphics[width=0.8\textwidth]{benchmark_raw_packets.png}
+		\caption{Flood Traffic Size in each of the 4 scenarios}
+		\label{fig:attack_size}
+	\end{figure}
+	
+	\section{Conclusions}
+	\label{sec:conclusion}
+	
+	While the attacks the presented firewall focuses to defend from are historical and multiple defense mechanisms are implemented directly in the kernel as we saw, it provided an interesting modern approach: the use of eBPF and XDP tools.
+	
+	Regarding the actual development process and experiences with these cross-edge tools, we find them both powerful and challenging. The greatest challenges we faced were two: understanding how to actually write custom XDP programs and play with the packets without breaking them or the kernel and also learning what the operating system offers me to simulate a whole network at the software level including namespaces, virtual cables and utilities.
+	
+	While this research proves the advantages of eBPF/XDP for DDoS mitigation, several limitations must be presented. First, the benchmarking environment used virtualized network namespaces rather than bare-metal servers with physical NICs. Secondly, the presented XDP firewall was specifically designed for stateless Layer 3 and Layer 4 mitigation; it lacks the Deep Packet Inspection (DPI) capabilities needed to identify and drop complex Layer 7 application-level threats, like HTTP floods. Finally, local simulation constraints limited the simulated flood at 2.5 million packets per second. While this was sufficient to prove its effectiveness, it does not represent the modern scale of terabit-level attacks.
+	
+	When it comes to future work, there are a couple of areas we did not have time to experiment that we believe can improve this thesis to serve more realistic threats and implement more insightful simulations. Firstly, we did not address any Application Layer and Volumetric DDoS attacks, as well as more complex ones. This could provide a more solid report for the capabilities of XDP. Secondly, a cloud-native architecture involving Kubernetes and Docker would have been a much more realistic scenario and could have allowed to more tools being tested. Lastly, a comparison with \textbf{DPDK} tool would have been interesting both from a developer and reader perspective.
+	
+	The cybersecurity domain is growing in complexity month after month. At the same time, the attacks are growing in complexity with every system or technical vulnerability that is discovered. Thus, to design a defense system it is imperative to keep up with the new technologies that are released every year and pay attention to the new attacks that get launched more and more frequently. This is what we intended to do in this paper too: present an experimental usage of a new cross-edge tool that revolutionizes the performance of defense mechanisms.
+	
+	\cleardoublepage
+	
+	\printbibliography[heading=bibintoc]
+	
+	\cleardoublepage
+	
+	\section*{Annexes}
+	
+	\subsection*{Annex 1: Defense Algorithms}
+	
+	\begin{algorithm}
+		\caption{eBPF/XDP Stateless SYN Cookie Firewall Logic}
+		\label{alg:xdp_syncookie}
+		\begin{algorithmic}[1] % The [1] enables line numbering
+			\Procedure{ProcessPacket}{$packet$}
+			\State $flags \gets \text{ExtractTCPFlags}(packet)$
+			
+			\Statex
+			\Comment{\textbf{Phase 1: Handle Incoming SYN (The Challenge)}}
+			\If{$flags == \text{TCP\_SYN}$}
+			\State $cookie \gets \text{CalculateSyncookie}(src\_ip, dst\_ip, src\_port, dst\_port)$
+			
+			\State \Comment{Morph SYN into SYN-ACK response}
+			\State $packet.ack\_seq \gets packet.seq + 1$
+			\State $packet.seq \gets cookie$
+			\State $packet.flags \gets \text{TCP\_SYN-ACK}$
+			
+			\State $\text{RecalculateTCPChecksum}(packet)$
+			
+			\State \Comment{Reverse routing headers for reflection}
+			\State $\text{Swap}(src\_port, dst\_port)$
+			\State $\text{Swap}(src\_ip, dst\_ip)$
+			\State $\text{Swap}(src\_mac, dst\_mac)$
+			
+			\State \Return \textbf{XDP\_TX}
+			
+			\Statex
+			\Comment{\textbf{Phase 2: Handle Incoming ACK (The Verification)}}
+			\ElsIf{$flags == \text{TCP\_ACK}$}
+			\State $expected \gets \text{CalculateSyncookie}(src\_ip, dst\_ip, src\_port, dst\_port)$
+			\State $received \gets packet.ack\_seq - 1$
+			
+			\If{$received == expected$}
+			\State \Comment{Verification Successful: Whitelist the IP}
+			\State $\text{MapUpdate}(\text{verified\_ips}, src\_ip, \text{CurrentTime}())$
+			
+			\State \Comment{Morph ACK into TCP RST to force legitimate client retry}
+			\State $packet.seq \gets packet.ack\_seq$
+			\State $packet.flags \gets \text{TCP\_RST}$
+			
+			\State $\text{RecalculateTCPChecksum}(packet)$
+			
+			\State $\text{Swap}(src\_port, dst\_port)$
+			\State $\text{Swap}(src\_ip, dst\_ip)$
+			\State $\text{Swap}(src\_mac, dst\_mac)$
+			
+			\State \Return \textbf{XDP\_TX}
+			\Else
+			\State \Comment{Verification Failed: Spoofed ACK}
+			\State \Return \textbf{XDP\_DROP}
+			\EndIf
+			\EndIf
+			\EndProcedure
+		\end{algorithmic}
+	\end{algorithm}
+	
+	\begin{algorithm}
+		\caption{eBPF/XDP Ping of Death (ICMP Fragmentation) Mitigation}
+		\label{alg:xdp_pod_mitigation}
+		\begin{algorithmic}[1]
+			\Procedure{InspectICMP}{$packet$}
+			\State $proto \gets \text{ExtractProtocol}(packet)$
+			
+			\Statex
+			\If{$proto == \text{IPPROTO\_ICMP}$}
+			\State $frag\_field \gets packet.ip.frag\_offset$
+			
+			\Statex
+			\Comment{Check if 'More Fragments' flag is set OR if offset is non-zero}
+			\If{$(frag\_field \text{ \textbf{AND} } \text{IP\_MF}) \text{ \textbf{OR} } (frag\_field \text{ \textbf{AND} } \text{IP\_OFFMASK})$}
+			
+			\State \Comment{Fragmented ICMP detected: Classify as Ping of Death}
+			\State $\text{MapUpdate}(\text{blocklist}, packet.src\_ip, \text{REASON\_PING\_OF\_DEATH})$
+			
+			\State $\text{RecordAction}(\text{ACTION\_DROP})$
+			
+			\State \Return \textbf{XDP\_DROP} \Comment{Instantly drop the fragment}
+			\EndIf
+			\EndIf
+			\EndProcedure
+		\end{algorithmic}
+	\end{algorithm}
+	
+	\begin{algorithm}
+		\caption{eBPF/XDP Smurf Attack Mitigation}
+		\label{alg:xdp_smurf_mitigation}
+		\begin{algorithmic}[1] % [1] enables line numbers
+			\Procedure{InspectSmurf}{$packet, proto, data, data\_end$}
+			\If{$proto == \text{IPPROTO\_ICMP}$}
+			\State \Comment{Strict eBPF verifier bounds check}
+			\If{$data + \text{sizeof}(Eth + IP + ICMP) > data\_end$}
+			\State \Return \textbf{XDP\_PASS} \Comment{Packet too small, let kernel handle}
+			\EndIf
+			
+			\State $icmp \gets \text{ExtractICMPHeader}(packet)$
+			
+			\If{$icmp.type == \text{ICMP\_ECHO}$}
+			\State $dst\_ip \gets \text{ConvertByteOrder}(packet.ip.daddr)$
+			
+			\Statex
+			\Comment{Check if destination is global (255.255.255.255) OR subnet broadcast (*.255)}
+			\If{$dst\_ip == \text{0xFFFFFFFF} \text{ \textbf{OR} } (dst\_ip \text{ \textbf{AND} } \text{0xFF}) == \text{0xFF}$}
+			
+			\State \Comment{Optional: Blacklist the spoofed source IP}
+			\State \Comment{$\text{MapUpdate}(\text{blocklist}, packet.ip.saddr, \text{REASON\_SMURF})$}
+			
+			\State $\text{RecordAction}(\text{ACTION\_DROP})$
+			\State \Return \textbf{XDP\_DROP}
+			\EndIf
+			\EndIf
+			\EndIf
+			\EndProcedure
+		\end{algorithmic}
+	\end{algorithm}
+
+\cleardoublepage
+
+\subsection*{Annex 2: Technologies}
+
+\begin{figure}[htbp]
+	\centering
+	\includegraphics[width=0.8\textwidth]{network_stack.png}
+	\caption{XDP in Linux Kernel Network Stack}
+	\label{fig:network-stack}
+	{\footnotesize Source: \cite{10.1145/3281411.3281443}}
+\end{figure}
+	
+\end{document}
